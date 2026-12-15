@@ -196,10 +196,10 @@ flowchart TB
     OUT --> PR[Provider / Crypto Adapter]
 ```
 
-Пример `biometric-service` (package `ru.unibio.biometric`):
+Пример `biometric-service` (package `com.unibio.biometric`):
 
 ```text
-src/main/java/ru/unibio/biometric/
+src/main/java/com/unibio/biometric/
 ├── domain/
 │   ├── model/            # Profile, TemplateVersion, Consent, Grant
 │   ├── policy/           # EnrollmentPolicy, VerificationPolicy
@@ -918,31 +918,31 @@ Deletion: блокируем профиль/цель сразу, отменяе�
 
 ## 11. Структура репозитория
 
-Monorepo с независимыми сборками и контрактами. Gradle для Java, `pyproject.toml` для Python, npm для frontend.
+Monorepo с независимыми сборками и контрактами. Maven для Java, `pyproject.toml` для Python, npm для frontend.
 
 ```text
 unibio/
-├── services/
-│   ├── identity-service/           # Java / Gradle / Flyway
-│   ├── mirea-integration-service/  # Java / Gradle / Flyway
-│   ├── biometric-service/          # Java / Gradle / Flyway, batch worker mode
-│   ├── attendance-service/         # Java / Gradle / Flyway
-│   └── biometric-engine/           # Python / grpcio / ONNX Runtime
+├── backend/
+│   ├── identity-service/           # Java / Maven / Flyway
+│   ├── mirea-integration-service/  # Java / Maven / Flyway
+│   ├── biometric-service/          # Java / Maven / Flyway, batch worker mode
+│   ├── attendance-service/         # Java / Maven / Flyway
+│   ├── biometric-engine/           # Python / grpcio / ONNX Runtime
+│   └── shared/
+│       ├── buf.yaml
+│       └── src/main/proto/com/unibio/
+│           ├── identity/v1/
+│           ├── integration/v1/
+│           ├── biometric/v1/
+│           ├── verification/v1/
+│           ├── attendance/v1/
+│           └── engine/v1/
 ├── frontend/
 │   └── web-app/                    # React / JavaScript / Vite
 ├── contracts/
 │   ├── openapi/
 │   ├── asyncapi/
-│   ├── protobuf/unibio/
-│   │   ├── identity/v1/
-│   │   ├── integration/v1/
-│   │   ├── biometric/v1/
-│   │   ├── verification/v1/
-│   │   ├── attendance/v1/
-│   │   └── engine/v1/
-│   ├── events/                     # JSON Schema
-│   ├── buf.yaml
-│   └── buf.gen.yaml
+│   └── events/                     # JSON Schema
 ├── sdk/                            # Generated clients, no shared domain
 │   ├── java/
 │   ├── python/
@@ -970,7 +970,7 @@ unibio/
 │   ├── threat-model/
 │   └── runbooks/
 ├── .github/workflows/
-├── compose.yaml
+├── docker-compose.yaml
 ├── .env.example                    # Dummy placeholders only
 ├── ARCHITECTURE.md
 └── README.md
@@ -991,7 +991,7 @@ unibio/
 | Категория | Технология |
 |---|---|
 | Business Services | Java 21 LTS, Spring Boot, Spring Security |
-| Build | Gradle Wrapper |
+| Build | Maven Wrapper |
 | Persistence | PostgreSQL, Spring Data/JPA adapter, Flyway |
 | Python Engine | Python 3.12 (проверить совместимость моделей), grpcio |
 | ML Runtime | ONNX Runtime CPU/GPU, OpenCV, NumPy |

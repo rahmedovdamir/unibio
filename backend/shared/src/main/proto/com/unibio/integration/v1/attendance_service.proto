@@ -1,0 +1,24 @@
+syntax = "proto3";
+
+package unibio.integration.v1;
+
+import "com/unibio/integration/v1/attendance.proto";
+
+option java_package = "com.unibio.integration.grpc.contract";
+option java_multiple_files = true;
+option java_outer_classname = "AttendanceServiceContract";
+
+// Internal API. Browser clients must not call this service directly.
+service UniversityIntegrationService {
+  rpc SubmitAttendance(SubmitAttendanceRequest) returns (SubmitAttendanceResponse);
+}
+
+message SubmitAttendanceRequest {
+  string operation_id = 1;
+  string user_id = 2;
+  string qr_payload = 3;
+
+  // Short-lived assertion issued by Biometric Service after grant consumption.
+  string dispatch_assertion = 4;
+}
+

@@ -1,0 +1,35 @@
+services:
+  postgres:
+    image: postgres:17-alpine
+    environment:
+      POSTGRES_DB: integration
+      POSTGRES_USER: unibio
+      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+    ports:
+      - "5432:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U unibio -d integration"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+
+  mirea-integration-service:
+    build:
+      context: ./backend
+      dockerfile: mirea-integration-service/Dockerfile
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/integration
+      DB_USERNAME: unibio
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      MIREA_INTEGRATION_MODE: ${MIREA_INTEGRATION_MODE:-mock}
+      SESSION_ENCRYPTION_KEY: ${SESSION_ENCRYPTION_KEY:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+volumes:
+  postgres-data:

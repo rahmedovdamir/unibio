@@ -1,0 +1,68 @@
+package com.unibio.integration.adapter.out.persistence;
+
+import com.unibio.integration.application.port.out.UpstreamOperationRepository;
+import com.unibio.integration.domain.model.UpstreamOperation;
+import lombok.RequiredArgsConstructor;
+import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.stereotype.Repository;
+
+import java.util.Optional;
+import java.util.UUID;
+
+@Repository
+@RequiredArgsConstructor
+public class UpstreamOperationPersistenceAdapter implements UpstreamOperationRepository {
+
+    private final UpstreamOperationSpringDataRepository repository;
+
+    @Override
+    public Optional<UpstreamOperation> findById(UUID operationId) {
+        return repository.findById(operationId).map(UpstreamOperationPersistenceAdapter::toDomain);
+    }
+
+    @Override
+    public boolean start(UpstreamOperation operation) {
+        if (repository.existsById(operation.operationId())) {
+            return false;
+        }
+        try {
+            repository.saveAndFlush(toEntity(new UpstreamOperationJpaEntity(), operation));
+            return true;
+        } catch (DataIntegrityViolationException exception) {
+            return false;
+        }
+    }
+
+    @Override
+    public UpstreamOperation complete(UpstreamOperation operation) {
+        UpstreamOperationJpaEntity entity = repository.findById(operation.operationId())
+                .orElseThrow(() -> new IllegalStateException("Upstream operation must exist before completion"));
+        return toDomain(repository.save(toEntity(entity, operation)));
+    }
+
+    private static UpstreamOperationJpaEntity toEntity(
+            UpstreamOperationJpaEntity entity, UpstreamOperation operation) {
+        entity.setAttemptId(operation.operationId());
+        entity.setUserId(operation.userId());
+        entity.setState(operation.state());
+        entity.setSource(operation.source());
+        entity.setResultCode(operation.resultCode());
+        entity.setExternalReceipt(operation.externalReceipt());
+        entity.setResultMessage(operation.message());
+        entity.setUpdatedAt(operation.updatedAt());
+        return entity;
+    }
+
+    private static UpstreamOperation toDomain(UpstreamOperationJpaEntity entity) {
+        return new UpstreamOperation(
+                entity.getAttemptId(),
+                entity.getUserId(),
+                entity.getState(),
+                entity.getSource(),
+                entity.getResultCode(),
+                entity.getExternalReceipt(),
+                entity.getResultMessage(),
+                entity.getUpdatedAt());
+    }
+}
+

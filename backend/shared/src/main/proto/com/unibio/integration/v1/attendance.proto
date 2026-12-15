@@ -1,0 +1,45 @@
+syntax = "proto3";
+
+package unibio.integration.v1;
+
+option java_package = "com.unibio.integration.grpc.contract";
+option java_multiple_files = true;
+option java_outer_classname = "AttendanceContract";
+
+enum AttendanceDispatchStatus {
+  ATTENDANCE_DISPATCH_STATUS_UNSPECIFIED = 0;
+  ATTENDANCE_DISPATCH_STATUS_CONFIRMED = 1;
+  ATTENDANCE_DISPATCH_STATUS_REJECTED = 2;
+  ATTENDANCE_DISPATCH_STATUS_UNKNOWN = 3;
+}
+
+enum AttendanceSource {
+  ATTENDANCE_SOURCE_UNSPECIFIED = 0;
+  ATTENDANCE_SOURCE_MOCK = 1;
+  ATTENDANCE_SOURCE_PULSE = 2;
+  ATTENDANCE_SOURCE_INTEGRATION = 3;
+}
+
+enum AttendanceResultCode {
+  ATTENDANCE_RESULT_CODE_UNSPECIFIED = 0;
+  ATTENDANCE_RESULT_CODE_CONFIRMED = 1;
+  ATTENDANCE_RESULT_CODE_INVALID_QR = 2;
+  ATTENDANCE_RESULT_CODE_AUTH_REQUIRED = 3;
+  ATTENDANCE_RESULT_CODE_SESSION_EXPIRED = 4;
+  ATTENDANCE_RESULT_CODE_ATTENDANCE_NOT_OPEN = 5;
+  ATTENDANCE_RESULT_CODE_RATE_LIMITED = 6;
+  ATTENDANCE_RESULT_CODE_UPSTREAM_REJECTED = 7;
+  ATTENDANCE_RESULT_CODE_UPSTREAM_UNAVAILABLE = 8;
+  ATTENDANCE_RESULT_CODE_OPERATION_IN_PROGRESS = 9;
+  ATTENDANCE_RESULT_CODE_UNKNOWN = 10;
+}
+
+message SubmitAttendanceResponse {
+  string operation_id = 1;
+  AttendanceDispatchStatus status = 2;
+  AttendanceSource source = 3;
+  AttendanceResultCode result_code = 4;
+  optional string receipt = 5;
+  string message = 6;
+}
+
