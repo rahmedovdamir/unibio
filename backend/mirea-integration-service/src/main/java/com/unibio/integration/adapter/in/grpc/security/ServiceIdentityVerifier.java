@@ -37,4 +37,8 @@ public class ServiceIdentityVerifier {
     boolean isAllowed(String identity) {
         return properties.getSubject().equals(identity);
     }
+
+    boolean isIdentityAllowed(String identity) {
+        return properties.getIdentitySubject().equals(identity);
+    }
 }

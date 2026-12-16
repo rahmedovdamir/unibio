@@ -14,6 +14,18 @@ services:
       retries: 20
     volumes:
       - postgres-data:/var/lib/postgresql/data
+      - ./infrastructure/postgres/init:/docker-entrypoint-initdb.d:ro
+
+  postgres-init:
+    image: postgres:17-alpine
+    environment:
+      PGPASSWORD: ${DB_PASSWORD:-postgres}
+    volumes:
+      - ./infrastructure/postgres/init:/init:ro
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-h", "postgres", "-U", "unibio", "-d", "integration", "-f", "/init/01-create-identity-database.sql"]
+    depends_on:
+      postgres:
+        condition: service_healthy
 
   mirea-integration-service:
     build:
@@ -27,12 +39,43 @@ services:
       SESSION_ENCRYPTION_KEY: ${SESSION_ENCRYPTION_KEY:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
       SERVICE_IDENTITY_SIGNING_KEY: ${SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtc2VydmljZS1pZGVudGl0eS1rZXktMzItYnl0ZXM=}
       DISPATCH_ASSERTION_SIGNING_KEY: ${DISPATCH_ASSERTION_SIGNING_KEY:-bG9jYWwtZGlzcGF0Y2gtYXNzZXJ0aW9uLWtleS0zMi1ieXRlcw==}
+      IDENTITY_SERVICE_IDENTITY: identity-service
+      MIREA_MOCK_AUTHORIZATION_ENDPOINT: http://localhost:8082/mock/sso/authorize
+      MIREA_MOCK_ALLOWED_REDIRECT_URIS: http://localhost:8081/api/v1/auth/mirea/callback
+      MIREA_MOCK_ISSUER: ${MIREA_MOCK_ISSUER:-mock.identity.unibio.local}
+      MIREA_MOCK_EXTERNAL_SUBJECT: ${MIREA_MOCK_EXTERNAL_SUBJECT:-mock-student-001}
+      MIREA_MOCK_DISPLAY_NAME: ${MIREA_MOCK_DISPLAY_NAME:-Mock Student}
     ports:
       - "8082:8082"
       - "9091:9091"
     depends_on:
       postgres:
         condition: service_healthy
+
+  identity-service:
+    build:
+      context: ./backend
+      dockerfile: identity-service/Dockerfile
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/identity
+      DB_USERNAME: unibio
+      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      INTEGRATION_GRPC_HOST: mirea-integration-service
+      INTEGRATION_GRPC_PORT: 9091
+      SERVICE_IDENTITY_SIGNING_KEY: ${SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtc2VydmljZS1pZGVudGl0eS1rZXktMzItYnl0ZXM=}
+      IDENTITY_SERVICE_IDENTITY: identity-service
+      MIREA_LOGIN_REDIRECT_URI: http://localhost:8081/api/v1/auth/mirea/callback
+      MIREA_ALLOWED_AUTHORIZATION_ENDPOINTS: http://localhost:8082/mock/sso/authorize
+      LOGIN_FRONTEND_SUCCESS_URI: ${LOGIN_FRONTEND_SUCCESS_URI:-http://localhost:3000/login?status=success}
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      postgres-init:
+        condition: service_completed_successfully
+      mirea-integration-service:
+        condition: service_started
 
 volumes:
   postgres-data:

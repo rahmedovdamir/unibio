@@ -34,6 +34,7 @@ unibio:
         issuer: ${SERVICE_IDENTITY_ISSUER:unibio-internal}
         audience: ${SERVICE_IDENTITY_AUDIENCE:mirea-integration-service}
         subject: ${ATTENDANCE_SERVICE_IDENTITY:attendance-service}
+        identity-subject: ${IDENTITY_SERVICE_IDENTITY:identity-service}
         signing-key: ${SERVICE_IDENTITY_SIGNING_KEY:bG9jYWwtc2VydmljZS1pZGVudGl0eS1rZXktMzItYnl0ZXM=}
         max-token-ttl: ${SERVICE_IDENTITY_MAX_TOKEN_TTL:5m}
       dispatch-assertion:
@@ -49,6 +50,15 @@ unibio:
     session-crypto:
       key: ${SESSION_ENCRYPTION_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
       key-ref: ${SESSION_ENCRYPTION_KEY_REF:local-dev-v1}
+    identity:
+      mock:
+        authorization-endpoint: ${MIREA_MOCK_AUTHORIZATION_ENDPOINT:http://localhost:8082/mock/sso/authorize}
+        allowed-redirect-uris: ${MIREA_MOCK_ALLOWED_REDIRECT_URIS:http://localhost:8081/api/v1/auth/mirea/callback}
+        issuer: ${MIREA_MOCK_ISSUER:mock.identity.unibio.local}
+        external-subject: ${MIREA_MOCK_EXTERNAL_SUBJECT:mock-student-001}
+        display-name: ${MIREA_MOCK_DISPLAY_NAME:Mock Student}
+        authorization-code-ttl: ${MIREA_MOCK_CODE_TTL:2m}
+        profile-reference-ttl: ${MIREA_MOCK_PROFILE_REFERENCE_TTL:1m}
 
 management:
   endpoints:

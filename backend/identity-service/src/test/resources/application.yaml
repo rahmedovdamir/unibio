@@ -1,0 +1,28 @@
+spring:
+  datasource:
+    url: jdbc:h2:mem:identity;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1
+    username: sa
+    password:
+    driver-class-name: org.h2.Driver
+  jpa:
+    database-platform: org.hibernate.dialect.H2Dialect
+    open-in-view: false
+    hibernate:
+      ddl-auto: validate
+    show-sql: false
+  flyway:
+    enabled: true
+    default-schema: identity
+
+unibio:
+  integration:
+    client:
+      host: localhost
+      port: 0
+      service-identity:
+        signing-key: dGVzdC1zZXJ2aWNlLWlkZW50aXR5LWtleS0zMi1ieXRlcw==
+
+logging:
+  level:
+    root: INFO
+    "[org.hibernate.SQL]": WARN

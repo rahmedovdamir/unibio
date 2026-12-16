@@ -2,6 +2,7 @@ package com.unibio.integration.adapter.in.grpc.security;
 
 import com.unibio.integration.adapter.in.grpc.security.HmacJwtVerifier.TokenValidationException;
 import com.unibio.integration.grpc.contract.UniversityIntegrationServiceGrpc;
+import com.unibio.integration.grpc.contract.UniversityIdentityServiceGrpc;
 import io.grpc.Metadata;
 import io.grpc.ServerCall;
 import io.grpc.ServerCallHandler;
@@ -12,6 +13,7 @@ import net.devh.boot.grpc.server.interceptor.GrpcGlobalServerInterceptor;
 import org.springframework.stereotype.Component;
 
 import java.util.Iterator;
+import java.util.Set;
 
 @Component
 @GrpcGlobalServerInterceptor
@@ -22,6 +24,10 @@ public class ServiceIdentityInterceptor implements ServerInterceptor {
             "authorization", Metadata.ASCII_STRING_MARSHALLER);
     private static final String SUBMIT_ATTENDANCE_METHOD =
             UniversityIntegrationServiceGrpc.getSubmitAttendanceMethod().getFullMethodName();
+    private static final Set<String> UNIVERSITY_IDENTITY_METHODS = Set.of(
+            UniversityIdentityServiceGrpc.getStartLoginMethod().getFullMethodName(),
+            UniversityIdentityServiceGrpc.getCompleteLoginMethod().getFullMethodName(),
+            UniversityIdentityServiceGrpc.getGetVerifiedProfileMethod().getFullMethodName());
 
     private final ServiceIdentityVerifier serviceIdentities;
 
@@ -30,7 +36,10 @@ public class ServiceIdentityInterceptor implements ServerInterceptor {
             ServerCall<ReqT, RespT> call,
             Metadata headers,
             ServerCallHandler<ReqT, RespT> next) {
-        if (!SUBMIT_ATTENDANCE_METHOD.equals(call.getMethodDescriptor().getFullMethodName())) {
+        String method = call.getMethodDescriptor().getFullMethodName();
+        boolean attendanceMethod = SUBMIT_ATTENDANCE_METHOD.equals(method);
+        boolean identityMethod = UNIVERSITY_IDENTITY_METHODS.contains(method);
+        if (!attendanceMethod && !identityMethod) {
             return next.startCall(call, headers);
         }
 
@@ -43,9 +52,12 @@ public class ServiceIdentityInterceptor implements ServerInterceptor {
             return new ServerCall.Listener<>() {
             };
         }
-        if (!serviceIdentities.isAllowed(identity)) {
+        boolean allowed = attendanceMethod
+                ? serviceIdentities.isAllowed(identity)
+                : serviceIdentities.isIdentityAllowed(identity);
+        if (!allowed) {
             call.close(Status.PERMISSION_DENIED
-                            .withDescription("Service identity не авторизована для SubmitAttendance"),
+                            .withDescription("Service identity не авторизована для вызванного RPC"),
                     new Metadata());
             return new ServerCall.Listener<>() {
             };

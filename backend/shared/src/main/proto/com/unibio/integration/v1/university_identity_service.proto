@@ -1,0 +1,54 @@
+syntax = "proto3";
+
+package unibio.integration.v1;
+
+option java_package = "com.unibio.integration.grpc.contract";
+option java_multiple_files = true;
+option java_outer_classname = "UniversityIdentityServiceContract";
+
+// Internal API. Only Identity Service may call this mock SSO boundary.
+service UniversityIdentityService {
+  rpc StartLogin(StartLoginRequest) returns (StartLoginResponse);
+  rpc CompleteLogin(CompleteLoginRequest) returns (CompleteLoginResponse);
+  rpc GetVerifiedProfile(GetVerifiedProfileRequest) returns (GetVerifiedProfileResponse);
+}
+
+enum UniversityIdentitySource {
+  UNIVERSITY_IDENTITY_SOURCE_UNSPECIFIED = 0;
+  UNIVERSITY_IDENTITY_SOURCE_MOCK = 1;
+}
+
+message StartLoginRequest {
+  string state = 1;
+  string redirect_uri = 2;
+}
+
+message StartLoginResponse {
+  string authorization_url = 1;
+  int64 expires_at_unix = 2;
+}
+
+message CompleteLoginRequest {
+  string authorization_code = 1;
+  string state = 2;
+  string redirect_uri = 3;
+}
+
+message CompleteLoginResponse {
+  string issuer = 1;
+  string external_subject = 2;
+  // Short-lived UniBio mock reference, never a university access/refresh token.
+  string profile_reference = 3;
+  UniversityIdentitySource source = 4;
+}
+
+message GetVerifiedProfileRequest {
+  string profile_reference = 1;
+  string issuer = 2;
+  string external_subject = 3;
+}
+
+message GetVerifiedProfileResponse {
+  string display_name = 1;
+  UniversityIdentitySource source = 2;
+}

@@ -20,6 +20,7 @@ public class GrpcSecurityProperties {
         private String issuer;
         private String audience;
         private String subject;
+        private String identitySubject = "identity-service";
         private String signingKey;
         private Duration maxTokenTtl = Duration.ofMinutes(5);
     }
