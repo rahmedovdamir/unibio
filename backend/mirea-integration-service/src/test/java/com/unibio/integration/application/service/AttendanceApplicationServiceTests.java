@@ -62,7 +62,9 @@ class AttendanceApplicationServiceTests {
     void doesNotRepeatDispatchForExistingOperation() {
         SubmitAttendanceCommand command = command();
         UpstreamOperation existing = UpstreamOperation.dispatching(
-                command.operationId(), command.userId(), Instant.now());
+                command.operationId(), command.userId(),
+                com.unibio.integration.domain.model.AttendanceOperationDigest.of(
+                        command.operationId(), command.userId(), command.qrPayload()), Instant.now());
         when(operations.findById(command.operationId())).thenReturn(Optional.of(existing));
 
         AttendanceDispatchResult result = service.submit(command);
@@ -90,11 +92,31 @@ class AttendanceApplicationServiceTests {
     void rejectsReuseOfOperationIdByAnotherUser() {
         SubmitAttendanceCommand command = command();
         UpstreamOperation existing = UpstreamOperation.dispatching(
-                command.operationId(), UUID.randomUUID(), Instant.now());
+                command.operationId(), UUID.randomUUID(), "another-digest", Instant.now());
         when(operations.findById(command.operationId())).thenReturn(Optional.of(existing));
 
         assertThatThrownBy(() -> service.submit(command))
                 .isInstanceOf(IllegalArgumentException.class);
+        verify(universityAttendance, never()).submit(any());
+    }
+
+    @Test
+    void rejectsReuseOfOperationIdWithAnotherQr() {
+        SubmitAttendanceCommand command = command();
+        UpstreamOperation existing = UpstreamOperation.dispatching(command.operationId(), command.userId(),
+                com.unibio.integration.domain.model.AttendanceOperationDigest.of(
+                        command.operationId(), command.userId(), "another-qr"), Instant.now());
+        when(operations.findById(command.operationId())).thenReturn(Optional.of(existing));
+        assertThatThrownBy(() -> service.submit(command)).isInstanceOf(IllegalArgumentException.class);
+        verify(universityAttendance, never()).submit(any());
+    }
+
+    @Test
+    void rejectsLegacyOperationWithoutDigestWithoutRedispatch() {
+        SubmitAttendanceCommand command = command();
+        when(operations.findById(command.operationId())).thenReturn(Optional.of(
+                UpstreamOperation.dispatching(command.operationId(), command.userId(), null, Instant.now())));
+        assertThatThrownBy(() -> service.submit(command)).isInstanceOf(IllegalArgumentException.class);
         verify(universityAttendance, never()).submit(any());
     }
 

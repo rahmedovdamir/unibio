@@ -8,6 +8,10 @@ import com.unibio.integration.adapter.in.grpc.security.ServiceIdentityVerifier;
 import com.unibio.integration.adapter.out.upstream.mock.MockUniversityIdentityAdapter;
 import com.unibio.integration.adapter.out.upstream.mock.MockUniversityIdentityProperties;
 import com.unibio.integration.application.port.in.StartUniversityLoginCommand;
+import com.unibio.integration.application.port.in.CredentialLoginUseCase;
+import com.unibio.integration.grpc.contract.CredentialLoginRequest;
+import com.unibio.integration.grpc.contract.MfaConfirmationRequest;
+import com.unibio.integration.grpc.contract.UniversityLoginStatus;
 import com.unibio.integration.application.service.UniversityIdentityApplicationService;
 import com.unibio.integration.domain.model.UniversityAuthorizationResponse;
 import com.unibio.integration.grpc.contract.CompleteLoginRequest;
@@ -60,14 +64,17 @@ class UniversityIdentityGrpcContractTests {
     private ManagedChannel channel;
     private Server server;
     private MockUniversityIdentityAdapter mockIdentity;
+    private CredentialLoginUseCase credentialLogin;
 
     @BeforeEach
     void setUp() throws Exception {
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         mockIdentity = new MockUniversityIdentityAdapter(new MockUniversityIdentityProperties(), clock);
         UniversityIdentityApplicationService identityService = new UniversityIdentityApplicationService(mockIdentity);
+        credentialLogin = org.mockito.Mockito.mock(CredentialLoginUseCase.class);
         UniversityIdentityGrpcController controller = new UniversityIdentityGrpcController(
-                identityService, identityService, identityService);
+                identityService, credentialLogin,
+                identityService, identityService);
         GrpcSecurityProperties properties = new GrpcSecurityProperties();
         properties.getServiceIdentity().setIssuer("unibio-internal");
         properties.getServiceIdentity().setAudience("mirea-integration-service");
@@ -138,6 +145,27 @@ class UniversityIdentityGrpcContractTests {
         assertStatus(Status.Code.PERMISSION_DENIED,
                 () -> authenticatedClient("attendance-service").startLogin(request));
         assertStatus(Status.Code.UNAUTHENTICATED, () -> client().startLogin(request));
+    }
+
+    @Test
+    void credentialRpcsRequireIdentityServiceAndReturnChallenge() {
+        var login = CredentialLoginRequest.newBuilder().setAttemptReference("reference")
+                .setBrowserBindingHash("binding").setLogin("student").setPassword("mock-password").build();
+        var mfa = MfaConfirmationRequest.newBuilder().setAttemptReference("reference")
+                .setBrowserBindingHash("binding").setCode("123456").build();
+        assertStatus(Status.Code.UNAUTHENTICATED, () -> client().loginWithCredentials(login));
+        assertStatus(Status.Code.UNAUTHENTICATED, () -> client().completeMfa(mfa));
+        assertStatus(Status.Code.PERMISSION_DENIED,
+                () -> authenticatedClient("attendance-service").loginWithCredentials(login));
+        assertStatus(Status.Code.PERMISSION_DENIED,
+                () -> authenticatedClient("attendance-service").completeMfa(mfa));
+        org.mockito.Mockito.verifyNoInteractions(credentialLogin);
+        org.mockito.Mockito.when(credentialLogin.login("reference", "binding", "student", "mock-password"))
+                .thenReturn(new CredentialLoginUseCase.LoginResult(false, NOW.plusSeconds(120), "", "", null));
+        var response = authenticatedClient("identity-service").loginWithCredentials(login);
+        assertThat(response.getStatus()).isEqualTo(UniversityLoginStatus.UNIVERSITY_LOGIN_STATUS_CHALLENGE_REQUIRED);
+        assertThat(response.getExternalSubject()).isEmpty();
+        assertThat(response.getExpiresAtUnix()).isEqualTo(NOW.plusSeconds(120).getEpochSecond());
     }
 
     private UniversityIdentityServiceGrpc.UniversityIdentityServiceBlockingStub client() {

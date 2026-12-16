@@ -2,54 +2,69 @@
 
 Anti-Corruption Layer между UniBio и университетскими SSO/Pulse.
 
-## Текущий инкремент
+## Реализовано
 
-- Hexagonal Architecture: `domain`, `application`, `adapter`, корневая конфигурация Spring Boot.
-- `SubmitAttendanceUseCase` с устойчивым `upstream_operations` и запретом автоматического повтора неизвестной записи.
+- Hexagonal Architecture: `domain`, `application`, `adapter`, bootstrap-конфигурация.
+- Mock login/password → MFA → verified identity через внутренний `UniversityIdentityService`.
+- Попытки нового credential login хранятся в PostgreSQL: хеш reference/browser binding/аккаунта,
+  TTL, счётчик неверных OTP, флаг потребления. Пароль и OTP не сохраняются.
+- До 5 новых попыток на аккаунт за 60 секунд; лимит сериализуется блокировкой строки в БД.
+  До 5 неверных OTP на challenge; успешное подтверждение одноразовое, включая конкурентные вызовы.
+- `SubmitAttendanceUseCase` с устойчивым `upstream_operations`, digest запроса и запретом
+  автоматического повторения неизвестной внешней записи.
 - `mock` и `pulse` реализации `UniversityAttendancePort`.
-- Строгий parser QR: UUID либо HTTPS URL на разрешённом хосте; QR никогда не используется как адрес запроса.
-- gRPC-Web `SelfApproveAttendanceThroughQRCode` с protobuf wire codec и отдельными `CONFIRMED`, `REJECTED`, `UNKNOWN`.
-- Внешние сессии привязаны к `userId`, шифруются AES-256-GCM и не попадают в логи.
-- Protobuf-контракт `unibio.integration.v1` подключён из `backend/shared`, Java stubs генерируются при сборке.
-- Внутренний gRPC `SubmitAttendance` доступен на порту `9091`; service identity проверяется через `authorization` metadata, а `dispatch_assertion` — как короткоживущий JWT с привязкой к операции, пользователю и QR.
-- Mock-only `UniversityIdentityService` реализует `StartLogin`, `CompleteLogin`, `GetVerifiedProfile` для Identity. Caller проверяется отдельно: `sub=identity-service`, тогда как `SubmitAttendance` остаётся доступным только `sub=attendance-service`.
+- Строгий QR parser: UUID либо HTTPS URL разрешённого хоста; QR не используется как адрес запроса.
+- gRPC-Web `SelfApproveAttendanceThroughQRCode` с `CONFIRMED`, `REJECTED`, `UNKNOWN`.
+- Внешние сессии привязаны к UUID, шифруются AES-256-GCM; их получение через реальный SSO пока отсутствует.
+- Service identity и dispatch assertion проверяются отдельно. Отметку вызывает только Attendance,
+  login/MFA — только Identity. Assertion связан с пользователем, операцией, точным QR и контуром.
 
-Публичный endpoint отметки намеренно отсутствует. Формат токенов описан в `../shared/README.md`. Для production необходимо заменить локальные HMAC-ключи на управляемые секреты и включить mTLS.
+Публичного endpoint отметки нет. Контракты — в `../shared/README.md`.
 
-## Локальный запуск
+## Запуск и проверка
 
 ```bash
-./mvnw test
+./mvnw clean verify
 docker compose -f ../../docker-compose.yaml up --build
 ```
 
-По умолчанию `MIREA_INTEGRATION_MODE=mock`, внешние запросы не выполняются. Реальный Pulse включается только конфигурацией `MIREA_INTEGRATION_MODE=pulse`; для него нужна ранее сохранённая университетская сессия текущего пользователя.
+По умолчанию `MIREA_INTEGRATION_MODE=mock`; внешние запросы не выполняются.
+HTTP: `8082`, internal gRPC: `9091`. Отдельная БД `integration`, таблицы в default schema.
 
-Ключ из `.env.example` предназначен только для локальной разработки. Реальные cookies, access/refresh tokens, пароли и OTP в файл помещать нельзя.
+## Синтетический login/MFA
 
-## Mock University Identity / SSO
+Mock credentials: `student` / `mock-password`, OTP: `123456`. Это фиксированные тестовые
+значения; настоящие университетские credentials здесь не используются.
+`MIREA_MOCK_MFA_REQUIRED=false` моделирует upstream, который не запросил MFA.
+Mock всегда возвращает configured issuer/subject/display name и `source=MOCK`.
 
-В режиме `MIREA_INTEGRATION_MODE=mock` доступен redirect endpoint:
+В новом потоке нет браузерных редиректов. Непрозрачный reference генерирует Identity;
+Integration получает reference и SHA-256 browser binding по аутентифицированному gRPC.
+В БД сохраняются только хеши. После перезапуска попытка остаётся доступной до истечения TTL.
+Неверные OTP и пароли расходуют лимит даже при ошибочном ответе RPC.
 
-```text
-GET http://localhost:8082/mock/sso/authorize?request=<opaque-request>
-```
+Legacy `StartLogin`, `CompleteLogin`, `GetVerifiedProfile` и `/mock/sso/authorize` сохранены
+для совместимости. Их старые transient codes находятся в памяти; публичный Identity REST
+больше не использует этот путь.
 
-Он не показывает форму и не запрашивает пароль/OTP. Endpoint возвращает `302` только на зарегистрированный Identity callback с короткоживущими одноразовыми `code` и `state`. Произвольный `redirect_uri` из browser query не принимается: разрешённый callback задаётся `MIREA_MOCK_ALLOWED_REDIRECT_URIS`.
+## Надёжность отметки
 
-По умолчанию mock возвращает:
+Повтор `operation_id` возвращает прежний результат только для того же пользователя и
+неизменённого QR. В БД сохраняется SHA-256 digest, а не QR. Конфликт возвращается до dispatch.
+После timeout/crash операция не отправляется повторно вслепую. Автоматической reconciliation пока нет.
 
-```text
-issuer=mock.identity.unibio.local
-external_subject=mock-student-001
-display_name=Mock Student
-source=MOCK
-```
+Миграция V3 добавляет digest без изменения старых записей. Повторы старых операций без
+сохранённого digest отклоняются как конфликт и требуют сверки; повторной внешней записи нет.
 
-Authorization code живёт 2 минуты, profile reference — 1 минуту; оба одноразовые. Состояние хранится только в памяти mock-адаптера, поэтому перезапуск Integration отменяет незавершённые mock-попытки. Это осознанное ограничение локального стенда, а не production SSO.
+Dispatch JWT обязательно содержит `environment`, равный `mock` либо `pulse` согласно режиму
+сервиса. Mock assertion не принимается Pulse-адаптером. В разных средах также нужны отдельные
+ключи/issuer; локальные HMAC-ключи и plaintext не предназначены для настоящего контура.
 
-Identity получает по gRPC только `(issuer, external_subject)`, явный `source=MOCK` и одноразовую ссылку на минимальный профиль. Внешние cookies, access/refresh tokens и secrets в Identity не передаются. В этом инкременте реализации University Identity для режима `pulse` нет.
+## Не реализовано
 
-## Источники upstream-протокола
-
-Неофициальные клиенты `pymirea` и `go-mirea` использованы как инженерные ориентиры. Их наличие не подтверждает официальную поддержку или разрешение на интеграцию. Реальная проверка выполняется отдельно на согласованном тестовом аккаунте.
+Настоящий SSO/MFA, защищённое хранение upstream continuation (cookies/hidden fields/PKCE),
+refresh, привязка полученной сессии через проверенный subject к UUID, расписание, фото СДО,
+approved provider и reconciliation UNKNOWN. Реальный Pulse требует заранее сохранённой
+сессии и согласованной проверки upstream-контракта. Наличие адаптера не означает проверенную
+работу реальной отметки. Очистка expired attempts и account lock rows пока отсутствует;
+для production нужны также общие/IP-лимиты на edge.

@@ -8,6 +8,10 @@ option java_outer_classname = "UniversityIdentityServiceContract";
 
 // Internal API. Only Identity Service may call this mock SSO boundary.
 service UniversityIdentityService {
+  rpc LoginWithCredentials(CredentialLoginRequest) returns (UniversityLoginResult);
+  rpc CompleteMfa(MfaConfirmationRequest) returns (UniversityLoginResult);
+
+  // Старый redirect-контракт сохранён; публичные REST-маршруты отключены.
   rpc StartLogin(StartLoginRequest) returns (StartLoginResponse);
   rpc CompleteLogin(CompleteLoginRequest) returns (CompleteLoginResponse);
   rpc GetVerifiedProfile(GetVerifiedProfileRequest) returns (GetVerifiedProfileResponse);
@@ -51,4 +55,35 @@ message GetVerifiedProfileRequest {
 message GetVerifiedProfileResponse {
   string display_name = 1;
   UniversityIdentitySource source = 2;
+}
+
+// Пароль и OTP живут только в текущем RPC; сообщения нельзя журналировать.
+message CredentialLoginRequest {
+  string attempt_reference = 1;
+  string browser_binding_hash = 2;
+  string login = 3;
+  string password = 4;
+}
+
+message MfaConfirmationRequest {
+  string attempt_reference = 1;
+  string browser_binding_hash = 2;
+  string code = 3;
+}
+
+enum UniversityLoginStatus {
+  UNIVERSITY_LOGIN_STATUS_UNSPECIFIED = 0;
+  UNIVERSITY_LOGIN_STATUS_CHALLENGE_REQUIRED = 1;
+  UNIVERSITY_LOGIN_STATUS_AUTHENTICATED = 2;
+  UNIVERSITY_LOGIN_STATUS_REQUIRED_ACTION = 3;
+  UNIVERSITY_LOGIN_STATUS_FAILED = 4;
+}
+
+message UniversityLoginResult {
+  UniversityLoginStatus status = 1;
+  int64 expires_at_unix = 2;
+  string issuer = 3;
+  string external_subject = 4;
+  string display_name = 5;
+  UniversityIdentitySource source = 6;
 }

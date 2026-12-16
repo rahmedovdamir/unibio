@@ -30,6 +30,9 @@ class UpstreamOperationJpaEntity {
     @Column(name = "user_id", nullable = false)
     private UUID userId;
 
+    @Column(name = "request_digest", length = 43)
+    private String requestDigest;
+
     @Enumerated(EnumType.STRING)
     @Column(nullable = false)
     private UpstreamOperationState state;

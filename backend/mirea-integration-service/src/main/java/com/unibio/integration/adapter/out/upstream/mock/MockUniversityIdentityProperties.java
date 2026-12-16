@@ -17,6 +17,7 @@ public class MockUniversityIdentityProperties {
     private URI authorizationEndpoint = URI.create("http://localhost:8082/mock/sso/authorize");
     private List<URI> allowedRedirectUris = new ArrayList<>(List.of(
             URI.create("http://localhost:8081/api/v1/auth/mirea/callback")));
+    private boolean mfaRequired = true;
     private String issuer = "mock.identity.unibio.local";
     private String externalSubject = "mock-student-001";
     private String displayName = "Mock Student";

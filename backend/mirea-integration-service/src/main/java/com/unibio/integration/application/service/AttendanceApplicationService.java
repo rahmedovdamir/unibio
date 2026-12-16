@@ -5,6 +5,7 @@ import com.unibio.integration.application.port.in.SubmitAttendanceUseCase;
 import com.unibio.integration.application.port.out.UniversityAttendancePort;
 import com.unibio.integration.application.port.out.UpstreamOperationRepository;
 import com.unibio.integration.domain.model.AttendanceDispatchResult;
+import com.unibio.integration.domain.model.AttendanceOperationDigest;
 import com.unibio.integration.domain.model.AttendanceResultCode;
 import com.unibio.integration.domain.model.IntegrationSource;
 import com.unibio.integration.domain.model.UpstreamOperation;
@@ -24,18 +25,19 @@ public class AttendanceApplicationService implements SubmitAttendanceUseCase {
 
     @Override
     public AttendanceDispatchResult submit(SubmitAttendanceCommand command) {
+        String digest = AttendanceOperationDigest.of(command.operationId(), command.userId(), command.qrPayload());
         var existing = operations.findById(command.operationId());
         if (existing.isPresent()) {
-            existing.get().requireSameUser(command.userId());
+            existing.get().requireSameRequest(command.userId(), digest);
             return existing.get().toResult();
         }
 
         UpstreamOperation operation = UpstreamOperation.dispatching(
-                command.operationId(), command.userId(), Instant.now());
+                command.operationId(), command.userId(), digest, Instant.now());
         if (!operations.start(operation)) {
             return operations.findById(command.operationId())
                     .map(found -> {
-                        found.requireSameUser(command.userId());
+                        found.requireSameRequest(command.userId(), digest);
                         return found.toResult();
                     })
                     .orElseGet(() -> AttendanceDispatchResult.unknown(

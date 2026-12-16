@@ -1,5 +1,6 @@
 package com.unibio.identity.adapter.in.web;
 
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import com.unibio.identity.application.exception.ExternalAuthenticationException;
 import com.unibio.identity.application.exception.IntegrationUnavailableException;
 import com.unibio.identity.domain.exception.LoginAttemptValidationException;
@@ -52,6 +53,11 @@ public class IdentityExceptionHandler {
     @ExceptionHandler(MissingServletRequestParameterException.class)
     ResponseEntity<ProblemDetail> handleMissingParameter() {
         return problem(HttpStatus.BAD_REQUEST, "Required callback parameters are missing", "INVALID_CALLBACK");
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    ResponseEntity<ProblemDetail> handleMalformedBody() {
+        return problem(HttpStatus.BAD_REQUEST, "Request body is invalid", "INVALID_REQUEST");
     }
 
     @ExceptionHandler(IllegalArgumentException.class)

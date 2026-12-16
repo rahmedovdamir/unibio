@@ -28,6 +28,7 @@ public class GrpcSecurityProperties {
     @Getter
     @Setter
     public static class DispatchAssertion {
+        private String environment = "mock";
         private String issuer;
         private String audience;
         private String signingKey;

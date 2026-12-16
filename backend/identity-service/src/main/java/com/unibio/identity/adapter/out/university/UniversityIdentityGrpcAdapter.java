@@ -1,5 +1,8 @@
 package com.unibio.identity.adapter.out.university;
 
+import com.unibio.integration.grpc.contract.CredentialLoginRequest;
+import com.unibio.integration.grpc.contract.MfaConfirmationRequest;
+import com.unibio.integration.grpc.contract.UniversityLoginResult;
 import com.unibio.identity.application.exception.ExternalAuthenticationException;
 import com.unibio.identity.application.exception.IntegrationUnavailableException;
 import com.unibio.identity.application.model.VerifiedIdentity;
@@ -28,6 +31,41 @@ public class UniversityIdentityGrpcAdapter implements UniversityIdentityPort {
 
     private final UniversityIdentityServiceGrpc.UniversityIdentityServiceBlockingStub stub;
     private final IntegrationGrpcClientProperties properties;
+
+    @Override
+    public CredentialResult login(String reference, String bindingHash, String login, String password) {
+        try {
+            return credentialResult(stub().loginWithCredentials(
+                    CredentialLoginRequest.newBuilder()
+                            .setAttemptReference(reference).setBrowserBindingHash(bindingHash)
+                            .setLogin(login).setPassword(password).build()));
+        } catch (StatusRuntimeException exception) {
+            throw translate(exception);
+        }
+    }
+
+    @Override
+    public CredentialResult completeMfa(String reference, String bindingHash, String code) {
+        try {
+            return credentialResult(stub().completeMfa(
+                    MfaConfirmationRequest.newBuilder()
+                            .setAttemptReference(reference).setBrowserBindingHash(bindingHash).setCode(code).build()));
+        } catch (StatusRuntimeException exception) {
+            throw translate(exception);
+        }
+    }
+
+    private CredentialResult credentialResult(UniversityLoginResult result) {
+        Instant expires = Instant.ofEpochSecond(result.getExpiresAtUnix());
+        return switch (result.getStatus()) {
+            case UNIVERSITY_LOGIN_STATUS_CHALLENGE_REQUIRED -> new CredentialResult(false, expires, null, null);
+            case UNIVERSITY_LOGIN_STATUS_AUTHENTICATED -> new CredentialResult(true, expires,
+                    new VerifiedIdentity(result.getIssuer(), result.getExternalSubject(), "credential-login",
+                            toDomain(result.getSource())),
+                    new VerifiedProfile(result.getDisplayName(), toDomain(result.getSource())));
+            default -> throw new ExternalAuthenticationException();
+        };
+    }
 
     @Override
     public ExternalLoginStart start(StartExternalLoginCommand command) {

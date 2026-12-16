@@ -1,65 +1,89 @@
 package com.unibio.identity.adapter.in.web;
 
+import com.unibio.identity.application.port.in.CredentialMireaLoginUseCase;
+import com.unibio.identity.application.service.AccountConsentDocument;
+import org.springframework.web.bind.annotation.RequestBody;
 import com.unibio.identity.adapter.in.web.dto.SessionResponse;
 import com.unibio.identity.adapter.in.web.security.SessionCookieService;
 import com.unibio.identity.application.model.AuthenticatedUser;
-import com.unibio.identity.application.port.in.CompleteMireaLoginUseCase;
 import com.unibio.identity.application.port.in.LogoutUseCase;
-import com.unibio.identity.application.port.in.StartMireaLoginUseCase;
-import com.unibio.identity.application.service.LoginFlowPolicy;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
 import org.springframework.http.CacheControl;
-import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
-import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.time.Instant;
+import java.util.Map;
 
 @RestController
 @RequestMapping("/api/v1/auth")
 @RequiredArgsConstructor
 public class AuthController {
 
-    private final StartMireaLoginUseCase startLogin;
-    private final CompleteMireaLoginUseCase completeLogin;
+    private final CredentialMireaLoginUseCase credentialLogin;
+    private final AccountConsentDocument consentDocument;
     private final LogoutUseCase logout;
     private final SessionCookieService cookies;
-    private final LoginFlowPolicy loginPolicy;
 
-    @GetMapping("/mirea/start")
-    ResponseEntity<Void> start(HttpServletResponse response) {
-        StartMireaLoginUseCase.MireaLoginStart start = startLogin.start();
-        cookies.setLoginCookie(response, start.browserBinding(), start.expiresAt());
-        return ResponseEntity.status(HttpStatus.FOUND)
-                .cacheControl(CacheControl.noStore())
-                .location(start.authorizationUri())
-                .build();
+    @GetMapping("/account-consent")
+    ResponseEntity<Map<String, String>> consent() {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of(
+                "version", AccountConsentDocument.VERSION,
+                "text", AccountConsentDocument.TEXT,
+                "hash", consentDocument.hash(), "purpose", "ACCOUNT_ACCESS", "source", "MOCK"));
     }
 
-    @GetMapping("/mirea/callback")
-    ResponseEntity<Void> callback(
-            @RequestParam("code") String code,
-            @RequestParam("state") String state,
-            HttpServletRequest request,
+    @PostMapping("/mirea/login")
+    ResponseEntity<LoginResult> login(
+            @RequestBody LoginRequest body,
             HttpServletResponse response) {
-        try {
-            CompleteMireaLoginUseCase.MireaLoginCompletion completion = completeLogin.complete(
-                    new CompleteMireaLoginUseCase.CompleteMireaLoginCommand(
-                            state, code, cookies.readBrowserBinding(request)));
-            cookies.setSessionCookie(response, completion.sessionToken(), completion.expiresAt());
-            return ResponseEntity.status(HttpStatus.FOUND)
-                    .cacheControl(CacheControl.noStore())
-                    .location(loginPolicy.frontendSuccessUri())
-                    .build();
-        } finally {
+        return loginResponse(credentialLogin.login(body.login(), body.password(), body.consentAccepted(),
+                body.consentVersion(), body.consentHash()), response);
+    }
+
+    @PostMapping("/mirea/mfa")
+    ResponseEntity<LoginResult> mfa(
+            @RequestBody MfaRequest body,
+            HttpServletRequest request, HttpServletResponse response) {
+        return loginResponse(credentialLogin.completeMfa(body.challengeReference(),
+                cookies.readBrowserBinding(request), body.code()), response);
+    }
+
+    private ResponseEntity<LoginResult> loginResponse(
+            CredentialMireaLoginUseCase.LoginResponse result,
+            HttpServletResponse response) {
+        if (result.sessionToken() != null) {
+            cookies.setSessionCookie(response, result.sessionToken(), result.expiresAt());
             cookies.clearLoginCookie(response);
+        } else {
+            cookies.setLoginCookie(response, result.browserBinding(), result.expiresAt());
         }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
+                new LoginResult(result.status(), result.challengeReference(), result.expiresAt()));
+    }
+
+    record LoginRequest(String login, String password, boolean consentAccepted, String consentVersion, String consentHash) {
+        @Override
+        public String toString() {
+            return "LoginRequest[REDACTED]";
+        }
+    }
+
+    record MfaRequest(String challengeReference, String code) {
+        @Override
+        public String toString() {
+            return "MfaRequest[REDACTED]";
+        }
+    }
+
+    record LoginResult(String status, String challengeReference, Instant expiresAt) {
     }
 
     @GetMapping("/session")

@@ -4,8 +4,8 @@
 
 ## Текущий статус
 
-- `backend/identity-service` — первый вертикальный срез: mock MIREA login через Integration, подтверждённая внешняя привязка, локальный пользователь, opaque-сессия, `/auth/session`, `/me` и logout.
-- `backend/mirea-integration-service` — mock/Pulse attendance adapters, защищённый `SubmitAttendance`, а также mock-only University Identity/SSO gRPC.
+- `backend/identity-service` — mock login/password + MFA через Integration, локальный пользователь, opaque-сессия, запись тестового согласия, `/auth/session`, `/me` и logout.
+- `backend/mirea-integration-service` — mock/Pulse attendance adapters, защищённый `SubmitAttendance`, а также mock-only University Identity login/MFA gRPC с попытками в БД.
 - `backend/shared` — версионированные protobuf-контракты внутренних gRPC API.
 - `ARCHITECTURE.md` — целевая архитектура платформы.
 
@@ -40,13 +40,17 @@ docker compose up --build
 
 Один PostgreSQL содержит отдельные БД `identity` и `integration`. `infrastructure/postgres/init/01-create-identity-database.sql` и одноразовый `postgres-init` идемпотентно создают `identity`, в том числе для уже существующего volume. Удалять volume или выполнять `docker compose down -v` не требуется.
 
-Mock login:
+Mock login (через REST, все POST требуют CSRF):
 
-1. браузер открывает `GET http://localhost:8081/api/v1/auth/mirea/start`;
-2. Integration выдаёт короткоживущий одноразовый mock authorization response;
-3. Identity создаёт/находит `(issuer, external_subject)` и локальный UUID, затем устанавливает `__Host-unibio`;
-4. `GET /api/v1/auth/session` и `GET /api/v1/me` используют только серверную сессию;
-5. `POST /api/v1/auth/logout` требует CSRF token, отзывает серверную сессию и очищает cookie.
+1. `GET /api/v1/auth/session` выдаёт `XSRF-TOKEN` для заголовка `X-XSRF-TOKEN`;
+2. `GET /api/v1/auth/account-consent` возвращает тестовый документ, его версию и хеш;
+3. `POST /api/v1/auth/mirea/login`: `student` / `mock-password`, подтверждение документа;
+4. `POST /api/v1/auth/mirea/mfa`: полученный `challengeReference`, OTP `123456` и browser-cookie;
+5. Identity связывает согласие с проверенным UUID и устанавливает `__Host-unibio`;
+6. `/auth/session`, `/me` и logout используют только серверную сессию.
+
+Формат запросов: [Identity README](backend/identity-service/README.md).
+Сверка с архитектурой и оставшаяся работа: [статус backend](backend/IMPLEMENTATION_STATUS.md).
 
 Cookie имеет `Secure`, поэтому для стенда за reverse proxy нужен HTTPS. Не отключайте флаги cookie ради локального запуска и не переносите токен в `localStorage`.
 

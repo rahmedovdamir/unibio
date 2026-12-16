@@ -40,8 +40,9 @@ class SecurityConfiguration {
                 .logout(logout -> logout.disable())
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(
-                                "/api/v1/auth/mirea/start",
-                                "/api/v1/auth/mirea/callback",
+                                "/api/v1/auth/mirea/login",
+                                "/api/v1/auth/mirea/mfa",
+                                "/api/v1/auth/account-consent",
                                 "/api/v1/auth/session",
                                 "/actuator/health",
                                 "/actuator/info",

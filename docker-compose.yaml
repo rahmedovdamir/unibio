@@ -42,6 +42,7 @@ services:
       IDENTITY_SERVICE_IDENTITY: identity-service
       MIREA_MOCK_AUTHORIZATION_ENDPOINT: http://localhost:8082/mock/sso/authorize
       MIREA_MOCK_ALLOWED_REDIRECT_URIS: http://localhost:8081/api/v1/auth/mirea/callback
+      MIREA_MOCK_MFA_REQUIRED: ${MIREA_MOCK_MFA_REQUIRED:-true}
       MIREA_MOCK_ISSUER: ${MIREA_MOCK_ISSUER:-mock.identity.unibio.local}
       MIREA_MOCK_EXTERNAL_SUBJECT: ${MIREA_MOCK_EXTERNAL_SUBJECT:-mock-student-001}
       MIREA_MOCK_DISPLAY_NAME: ${MIREA_MOCK_DISPLAY_NAME:-Mock Student}

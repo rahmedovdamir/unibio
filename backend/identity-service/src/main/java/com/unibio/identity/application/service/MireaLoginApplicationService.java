@@ -90,10 +90,15 @@ public class MireaLoginApplicationService implements StartMireaLoginUseCase, Com
         VerifiedProfile profile = universityIdentity.getProfile(
                 new UniversityIdentityPort.GetExternalProfileQuery(
                         verified.profileReference(), verified.issuer(), verified.externalSubject()));
+        return establish(verified, profile);
+    }
+
+    @Transactional
+    public MireaLoginCompletion establish(VerifiedIdentity verified, VerifiedProfile profile) {
+        Instant now = Instant.now(clock);
         if (verified.source() != profile.source()) {
             throw new ExternalAuthenticationException();
         }
-
         ExternalAccountLink accountLink = accountLinks
                 .findByIssuerAndExternalSubject(verified.issuer(), verified.externalSubject())
                 .orElse(null);
@@ -122,7 +127,7 @@ public class MireaLoginApplicationService implements StartMireaLoginUseCase, Com
         String sessionToken = tokenGenerator.generate();
         Instant sessionExpiresAt = now.plus(sessionPolicy.tokenTtl());
         sessions.save(LocalSession.issue(tokenHashes.hash(sessionToken), user.id(), sessionExpiresAt));
-        return new MireaLoginCompletion(sessionToken, sessionExpiresAt);
+        return new MireaLoginCompletion(sessionToken, sessionExpiresAt, user.id());
     }
 
     private static Instant earlier(Instant first, Instant second) {

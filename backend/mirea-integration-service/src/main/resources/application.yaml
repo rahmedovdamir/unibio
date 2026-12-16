@@ -38,6 +38,7 @@ unibio:
         signing-key: ${SERVICE_IDENTITY_SIGNING_KEY:bG9jYWwtc2VydmljZS1pZGVudGl0eS1rZXktMzItYnl0ZXM=}
         max-token-ttl: ${SERVICE_IDENTITY_MAX_TOKEN_TTL:5m}
       dispatch-assertion:
+        environment: ${MIREA_INTEGRATION_MODE:mock}
         issuer: ${DISPATCH_ASSERTION_ISSUER:biometric-service}
         audience: ${DISPATCH_ASSERTION_AUDIENCE:mirea-integration-service}
         signing-key: ${DISPATCH_ASSERTION_SIGNING_KEY:bG9jYWwtZGlzcGF0Y2gtYXNzZXJ0aW9uLWtleS0zMi1ieXRlcw==}
@@ -52,6 +53,7 @@ unibio:
       key-ref: ${SESSION_ENCRYPTION_KEY_REF:local-dev-v1}
     identity:
       mock:
+        mfa-required: ${MIREA_MOCK_MFA_REQUIRED:true}
         authorization-endpoint: ${MIREA_MOCK_AUTHORIZATION_ENDPOINT:http://localhost:8082/mock/sso/authorize}
         allowed-redirect-uris: ${MIREA_MOCK_ALLOWED_REDIRECT_URIS:http://localhost:8081/api/v1/auth/mirea/callback}
         issuer: ${MIREA_MOCK_ISSUER:mock.identity.unibio.local}

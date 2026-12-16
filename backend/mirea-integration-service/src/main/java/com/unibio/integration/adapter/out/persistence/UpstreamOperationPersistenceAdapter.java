@@ -44,6 +44,7 @@ public class UpstreamOperationPersistenceAdapter implements UpstreamOperationRep
             UpstreamOperationJpaEntity entity, UpstreamOperation operation) {
         entity.setAttemptId(operation.operationId());
         entity.setUserId(operation.userId());
+        entity.setRequestDigest(operation.requestDigest());
         entity.setState(operation.state());
         entity.setSource(operation.source());
         entity.setResultCode(operation.resultCode());
@@ -57,6 +58,7 @@ public class UpstreamOperationPersistenceAdapter implements UpstreamOperationRep
         return new UpstreamOperation(
                 entity.getAttemptId(),
                 entity.getUserId(),
+                entity.getRequestDigest(),
                 entity.getState(),
                 entity.getSource(),
                 entity.getResultCode(),

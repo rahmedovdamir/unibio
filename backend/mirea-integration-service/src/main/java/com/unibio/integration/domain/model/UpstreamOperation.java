@@ -7,6 +7,7 @@ import java.util.UUID;
 public record UpstreamOperation(
         UUID operationId,
         UUID userId,
+        String requestDigest,
         UpstreamOperationState state,
         IntegrationSource source,
         AttendanceResultCode resultCode,
@@ -14,10 +15,11 @@ public record UpstreamOperation(
         String message,
         Instant updatedAt) {
 
-    public static UpstreamOperation dispatching(UUID operationId, UUID userId, Instant now) {
+    public static UpstreamOperation dispatching(UUID operationId, UUID userId, String requestDigest, Instant now) {
         return new UpstreamOperation(
                 operationId,
                 userId,
+                requestDigest,
                 UpstreamOperationState.DISPATCHING,
                 IntegrationSource.INTEGRATION,
                 AttendanceResultCode.OPERATION_IN_PROGRESS,
@@ -35,6 +37,7 @@ public record UpstreamOperation(
         return new UpstreamOperation(
                 operationId,
                 userId,
+                requestDigest,
                 newState,
                 result.source(),
                 result.code(),
@@ -58,9 +61,10 @@ public record UpstreamOperation(
                 message);
     }
 
-    public void requireSameUser(UUID requestedUserId) {
-        if (!Objects.equals(userId, requestedUserId)) {
-            throw new IllegalArgumentException("Идентификатор операции уже используется другим пользователем");
+    public void requireSameRequest(UUID requestedUserId, String requestedDigest) {
+        if (!Objects.equals(userId, requestedUserId) || requestDigest == null
+                || !requestDigest.equals(requestedDigest)) {
+            throw new IllegalArgumentException("Идентификатор операции уже используется для другого запроса");
         }
     }
 }

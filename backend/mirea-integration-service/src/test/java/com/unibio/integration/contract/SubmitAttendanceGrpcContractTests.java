@@ -240,6 +240,24 @@ class SubmitAttendanceGrpcContractTests {
     }
 
     @Test
+    void rejectsMockAssertionInPulseEnvironment() {
+        properties.getDispatchAssertion().setEnvironment("pulse");
+        assertStatus(Status.Code.PERMISSION_DENIED,
+                () -> authenticatedClient().submitAttendance(validRequest()));
+        verifyNoInteractions(submitAttendance);
+    }
+
+    @Test
+    void rejectsAssertionWithoutEnvironment() {
+        Map<String, Object> claims = dispatchClaims();
+        claims.remove("environment");
+        var request = requestBuilder().setDispatchAssertion(sign(DISPATCH_KEY, claims)).build();
+        assertStatus(Status.Code.PERMISSION_DENIED,
+                () -> authenticatedClient().submitAttendance(request));
+        verifyNoInteractions(submitAttendance);
+    }
+
+    @Test
     void rejectsMalformedIdentifiersBeforeUseCase() {
         SubmitAttendanceRequest request = validRequest().toBuilder()
                 .setOperationId("not-a-uuid")
@@ -339,6 +357,7 @@ class SubmitAttendanceGrpcContractTests {
         claims.put("iat", NOW.minusSeconds(5).getEpochSecond());
         claims.put("exp", NOW.plusSeconds(30).getEpochSecond());
         claims.put("purpose", "attendance.dispatch");
+        claims.put("environment", "mock");
         claims.put("operation_id", OPERATION_ID.toString());
         claims.put("operation_digest", operationDigest(OPERATION_ID, USER_ID, QR_PAYLOAD));
         return claims;

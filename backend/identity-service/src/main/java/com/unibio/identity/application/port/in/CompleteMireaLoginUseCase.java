@@ -1,6 +1,7 @@
 package com.unibio.identity.application.port.in;
 
 import java.time.Instant;
+import java.util.UUID;
 
 public interface CompleteMireaLoginUseCase {
 
@@ -9,6 +10,6 @@ public interface CompleteMireaLoginUseCase {
     record CompleteMireaLoginCommand(String state, String authorizationCode, String browserBinding) {
     }
 
-    record MireaLoginCompletion(String sessionToken, Instant expiresAt) {
+    record MireaLoginCompletion(String sessionToken, Instant expiresAt, UUID userId) {
     }
 }

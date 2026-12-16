@@ -27,6 +27,9 @@ class MireaIntegrationServiceApplicationTests {
     @MockitoBean
     private ExternalSessionRepository sessions;
 
+    @MockitoBean
+    private com.unibio.integration.application.port.out.CredentialLoginAttemptRepository loginAttempts;
+
     @Autowired
     private ApplicationContext context;
 

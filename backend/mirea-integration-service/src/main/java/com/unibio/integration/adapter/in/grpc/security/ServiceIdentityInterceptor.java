@@ -25,6 +25,8 @@ public class ServiceIdentityInterceptor implements ServerInterceptor {
     private static final String SUBMIT_ATTENDANCE_METHOD =
             UniversityIntegrationServiceGrpc.getSubmitAttendanceMethod().getFullMethodName();
     private static final Set<String> UNIVERSITY_IDENTITY_METHODS = Set.of(
+            UniversityIdentityServiceGrpc.getLoginWithCredentialsMethod().getFullMethodName(),
+            UniversityIdentityServiceGrpc.getCompleteMfaMethod().getFullMethodName(),
             UniversityIdentityServiceGrpc.getStartLoginMethod().getFullMethodName(),
             UniversityIdentityServiceGrpc.getCompleteLoginMethod().getFullMethodName(),
             UniversityIdentityServiceGrpc.getGetVerifiedProfileMethod().getFullMethodName());

@@ -19,7 +19,7 @@ public class SessionCookieService {
 
     public static final String SESSION_COOKIE = "__Host-unibio";
     public static final String LOGIN_COOKIE = "__Host-unibio-login";
-    private static final String LOGIN_COOKIE_PATH = "/api/v1/auth/mirea";
+    private static final String LOGIN_COOKIE_PATH = "/";
 
     private final Clock clock;
 
