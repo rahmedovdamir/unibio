@@ -1,0 +1,85 @@
+syntax = "proto3";
+
+package unibio.engine.v1;
+
+option java_package = "com.unibio.engine.grpc.contract";
+option java_multiple_files = true;
+option java_outer_classname = "BiometricEngineContract";
+
+// Только внутри Biometric Plane. Секреты и изображения нельзя журналировать.
+service BiometricEngine {
+  rpc Extract(ExtractRequest) returns (ExtractResponse);
+  rpc EvaluatePresentation(PresentationRequest) returns (PresentationResponse);
+  rpc Compare(CompareRequest) returns (CompareResponse);
+  rpc GetModelInfo(GetModelInfoRequest) returns (GetModelInfoResponse);
+}
+
+enum EngineSource {
+  ENGINE_SOURCE_UNSPECIFIED = 0;
+  ENGINE_SOURCE_MOCK = 1;
+  ENGINE_SOURCE_LOCAL_TEST = 2;
+}
+
+message ExtractRequest {
+  bytes image = 1;
+  string model_version = 2;
+}
+
+message ExtractResponse {
+  repeated float embedding = 1;
+  string model_version = 2;
+  float quality_score = 3;
+  bool quality_passed = 4;
+  EngineSource source = 5;
+}
+
+message PresentationRequest {
+  repeated bytes frames = 1;
+  string challenge_context = 2;
+  string pad_model_version = 3;
+}
+
+message PresentationResponse {
+  enum Decision {
+    DECISION_UNSPECIFIED = 0;
+    DECISION_PASS = 1;
+    DECISION_FAIL = 2;
+    DECISION_INCONCLUSIVE = 3;
+  }
+  Decision decision = 1;
+  string pad_model_version = 2;
+  EngineSource source = 3;
+}
+
+message VersionedEmbedding {
+  repeated float values = 1;
+  string model_version = 2;
+  EngineSource source = 3;
+}
+
+message CompareRequest {
+  VersionedEmbedding reference = 1;
+  VersionedEmbedding probe = 2;
+}
+
+// Similarity — технический результат; бизнес-порог применяет Biometric Service.
+message CompareResponse {
+  float similarity = 1;
+  string model_version = 2;
+  EngineSource source = 3;
+}
+
+message GetModelInfoRequest {}
+
+message GetModelInfoResponse {
+  bool ready = 1;
+  string model_version = 2;
+  string pad_model_version = 3;
+  uint32 embedding_dimension = 4;
+  EngineSource source = 5;
+  uint32 max_request_bytes = 6;
+  uint32 max_frames = 7;
+  uint32 max_image_bytes = 8;
+  bool pad_available = 9;
+  string provider = 10;
+}

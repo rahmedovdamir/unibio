@@ -6,10 +6,11 @@
 
 - `backend/identity-service` — mock login/password + MFA через Integration, локальный пользователь, opaque-сессия, запись тестового согласия, `/auth/session`, `/me` и logout.
 - `backend/mirea-integration-service` — mock/Pulse attendance adapters, защищённый `SubmitAttendance`, а также mock-only University Identity login/MFA gRPC с попытками в БД.
+- `backend/biometric-engine` — Python gRPC Engine: OpenCV + YuNet + SFace на CPU, версионированные шаблоны, quality gate и отдельный synthetic-провайдер для тестов. PAD пока не подключён.
 - `backend/shared` — версионированные protobuf-контракты внутренних gRPC API.
 - `ARCHITECTURE.md` — целевая архитектура платформы.
 
-Реальный SSO/MFA/Pulse, frontend и остальные bounded contexts в этом инкременте не реализованы. Реальные запросы к МИРЭА по умолчанию отключены.
+Реальный SSO/MFA/Pulse, Biometric Service, Attendance Service и frontend пока не реализованы. Реальные запросы к МИРЭА по умолчанию отключены.
 
 ## Локальная проверка
 
@@ -53,6 +54,9 @@ Mock login (через REST, все POST требуют CSRF):
 Сверка с архитектурой и оставшаяся работа: [статус backend](backend/IMPLEMENTATION_STATUS.md).
 
 Cookie имеет `Secure`, поэтому для стенда за reverse proxy нужен HTTPS. Не отключайте флаги cookie ради локального запуска и не переносите токен в `localStorage`.
+
+Engine устанавливается и запускается отдельно: [инструкция](backend/biometric-engine/README.md).
+Профиль Compose `biometric` добавляет Engine в закрытой сети; GPU не требуется.
 
 Подробности:
 

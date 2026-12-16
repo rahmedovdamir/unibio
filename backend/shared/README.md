@@ -47,3 +47,19 @@ ${project.basedir}/../shared/src/main/proto
 - `environment` должен точно совпадать с режимом Integration: `mock` или `pulse`. Отсутствие/несовпадение отклоняется до вызова use case.
 - Digest также сохраняется в `upstream_operations`: повтор ключа с другим QR или пользователем отклоняется. Legacy записи без digest требуют сверки.
 - Ключи service identity и dispatch assertion раздельные. Локальные значения из `.env.example` не предназначены для реального контура; issuer, audience и ключи разных сред также должны быть изолированы.
+
+## Biometric Engine v1
+
+`com/unibio/engine/v1/biometric_engine.proto` — отдельный private Biometric Plane API:
+`Extract`, `EvaluatePresentation`, `Compare`, `GetModelInfo`. В `Compare` каждый вектор
+несёт свою версию и источник; неизвестные/несовместимые значения не сравниваются.
+`LOCAL_TEST` (OpenCV YuNet/SFace, 128 float32) отделён от `MOCK` (геометрические fixtures,
+512 float32). Approved/production source пока отсутствует.
+
+`EvaluatePresentation` отделён от face matching: OpenCV-провайдер без PAD возвращает
+`INCONCLUSIVE`; `GetModelInfo.pad_available=false`. Quality/similarity не являются разрешением
+операции. Consent, ownership, enrollment/operation binding, expiry и потребление grant
+остаются в Java Biometric Service. Внешним клиентам эти RPC не доступны.
+
+Caller — только `biometric-service`; отдельный Engine JWT key, audience `biometric-engine-mock`,
+TTL ≤ 60 с; deadline ≤ 30 с. Лимиты и подробности: `../biometric-engine/README.md`.

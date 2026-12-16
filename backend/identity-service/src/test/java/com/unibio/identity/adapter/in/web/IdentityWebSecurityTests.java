@@ -123,10 +123,10 @@ class IdentityWebSecurityTests extends AbstractIdentityComponentTest {
     void challengeExpiringDuringRpcCannotCreateSession() throws Exception {
         var challenge = start();
         var browser = challenge.getResponse().getCookie(SessionCookieService.LOGIN_COOKIE);
-        when(universityIdentity.completeMfa(anyString(), anyString(), anyString())).thenAnswer(invocation -> {
+        doAnswer(invocation -> {
             now.set(now.get().plusSeconds(120));
             return authenticated();
-        });
+        }).when(universityIdentity).completeMfa(anyString(), anyString(), anyString());
         mfa(challenge, browser, "123456").andExpect(status().isGone());
         assertThat(jdbcTemplate.queryForObject("SELECT COUNT(*) FROM identity.local_sessions", Integer.class)).isZero();
     }

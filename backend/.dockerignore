@@ -2,3 +2,9 @@
 **/.env
 **/*.log
 
+**/.venv/
+**/__pycache__/
+**/.pytest_cache/
+**/.ruff_cache/
+biometric-engine/models/
+biometric-engine/src/com/

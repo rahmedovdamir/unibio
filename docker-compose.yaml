@@ -78,5 +78,32 @@ services:
       mirea-integration-service:
         condition: service_started
 
+  biometric-engine:
+    profiles: ["biometric"]
+    build:
+      context: ./backend
+      dockerfile: biometric-engine/Dockerfile
+    environment:
+      ENGINE_MODE: mock
+      ENGINE_PROVIDER: ${ENGINE_PROVIDER:-opencv}
+      ENGINE_WORKERS: ${ENGINE_WORKERS:-2}
+      ENGINE_SERVICE_IDENTITY_SIGNING_KEY: ${ENGINE_SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtZW5naW5lLXNlcnZpY2UtaWRlbnRpdHkta2V5LTMyLWJ5dGVz}
+    volumes:
+      - ./backend/biometric-engine/models:/app/models:ro
+    networks: [biometric]
+    expose: ["9092"]
+    read_only: true
+    tmpfs:
+      - /tmp:size=16m
+    security_opt: ["no-new-privileges:true"]
+    cap_drop: [ALL]
+    pids_limit: 128
+    mem_limit: 512m
+    cpus: 1.0
+
+networks:
+  biometric:
+    internal: true
+
 volumes:
   postgres-data:

@@ -1,0 +1,231 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UniBio Engine model manifests v1",
+  "oneOf": [
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "source",
+        "provider",
+        "model_version",
+        "pad_model_version",
+        "embedding_dimension",
+        "input_format",
+        "input_width",
+        "input_height",
+        "subject_count",
+        "frame_count",
+        "license",
+        "limitations"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "MOCK"
+        },
+        "provider": {
+          "const": "synthetic-fixture"
+        },
+        "model_version": {
+          "type": "string",
+          "pattern": "^synthetic-fixture-v[1-9][0-9]*$"
+        },
+        "pad_model_version": {
+          "type": "string",
+          "pattern": "^synthetic-sequence-v[1-9][0-9]*$"
+        },
+        "embedding_dimension": {
+          "const": 512
+        },
+        "input_format": {
+          "const": "PNG"
+        },
+        "input_width": {
+          "const": 64
+        },
+        "input_height": {
+          "const": 64
+        },
+        "subject_count": {
+          "const": 16
+        },
+        "frame_count": {
+          "const": 3
+        },
+        "license": {
+          "type": "string",
+          "minLength": 1
+        },
+        "limitations": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    },
+    {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "schema_version",
+        "source",
+        "provider",
+        "model_version",
+        "pad_model_version",
+        "embedding_dimension",
+        "input_formats",
+        "preprocessing",
+        "quality",
+        "artifacts",
+        "limitations"
+      ],
+      "properties": {
+        "schema_version": {
+          "const": 1
+        },
+        "source": {
+          "const": "LOCAL_TEST"
+        },
+        "provider": {
+          "const": "opencv-yunet-sface"
+        },
+        "model_version": {
+          "const": "opencv-sface-2021dec-v1"
+        },
+        "pad_model_version": {
+          "const": "unavailable"
+        },
+        "embedding_dimension": {
+          "const": 128
+        },
+        "input_formats": {
+          "const": [
+            "PNG",
+            "JPEG"
+          ]
+        },
+        "preprocessing": {
+          "type": "string",
+          "minLength": 1
+        },
+        "quality": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": [
+            "detector_max_side",
+            "detector_confidence",
+            "nms_threshold",
+            "top_k",
+            "min_face_pixels",
+            "min_sharpness",
+            "min_brightness",
+            "max_brightness",
+            "max_eye_roll_degrees",
+            "calibrated"
+          ],
+          "properties": {
+            "detector_max_side": {
+              "type": "number",
+              "minimum": 0
+            },
+            "detector_confidence": {
+              "type": "number",
+              "minimum": 0
+            },
+            "nms_threshold": {
+              "type": "number",
+              "minimum": 0
+            },
+            "top_k": {
+              "type": "number",
+              "minimum": 0
+            },
+            "min_face_pixels": {
+              "type": "number",
+              "minimum": 0
+            },
+            "min_sharpness": {
+              "type": "number",
+              "minimum": 0
+            },
+            "min_brightness": {
+              "type": "number",
+              "minimum": 0
+            },
+            "max_brightness": {
+              "type": "number",
+              "minimum": 0
+            },
+            "max_eye_roll_degrees": {
+              "type": "number",
+              "minimum": 0
+            },
+            "calibrated": {
+              "const": false
+            }
+          }
+        },
+        "artifacts": {
+          "type": "array",
+          "minItems": 2,
+          "maxItems": 2,
+          "items": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": [
+              "role",
+              "filename",
+              "size_bytes",
+              "sha256",
+              "url",
+              "license",
+              "license_url"
+            ],
+            "properties": {
+              "role": {
+                "enum": [
+                  "detector",
+                  "recognizer"
+                ]
+              },
+              "filename": {
+                "type": "string",
+                "pattern": "^[a-zA-Z0-9_]+\\.onnx$"
+              },
+              "size_bytes": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 52428800
+              },
+              "sha256": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              "url": {
+                "type": "string",
+                "pattern": "^https://media\\.githubusercontent\\.com/media/opencv/opencv_zoo/"
+              },
+              "license": {
+                "enum": [
+                  "MIT",
+                  "Apache-2.0"
+                ]
+              },
+              "license_url": {
+                "type": "string",
+                "pattern": "^https://raw\\.githubusercontent\\.com/opencv/opencv_zoo/"
+              }
+            }
+          }
+        },
+        "limitations": {
+          "type": "string",
+          "minLength": 1
+        }
+      }
+    }
+  ]
+}

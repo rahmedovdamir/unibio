@@ -1,0 +1,43 @@
+[project]
+name = "unibio-biometric-engine"
+version = "0.1.0"
+description = "Private, stateless biometric computation boundary for the UniBio mock environment"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "grpcio==1.86.0",
+    "numpy>=2.4,<3",
+    "opencv-python-headless>=4.13,<5",
+    "Pillow>=13,<14",
+    "protobuf>=6.33,<8",
+    "PyJWT>=2.10,<3",
+]
+
+[project.scripts]
+unibio-engine = "unibio_engine.server:main"
+
+[dependency-groups]
+codegen = ["grpcio-tools==1.86.0"]
+dev = ["pytest>=9,<10", "ruff>=0.14,<1", "jsonschema>=4.25,<5"]
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/unibio_engine"]
+
+[tool.hatch.build.targets.wheel.force-include]
+"src/com/unibio/engine/v1/biometric_engine_pb2.py" = "com/unibio/engine/v1/biometric_engine_pb2.py"
+"src/com/unibio/engine/v1/biometric_engine_pb2_grpc.py" = "com/unibio/engine/v1/biometric_engine_pb2_grpc.py"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = ["src"]
+markers = ["models: tests with actual pinned ONNX weights"]
+
+[tool.ruff]
+line-length = 110
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP"]

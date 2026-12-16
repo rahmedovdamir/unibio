@@ -1,0 +1,15 @@
+{
+  "schema_version": 1,
+  "source": "MOCK",
+  "provider": "synthetic-fixture",
+  "model_version": "synthetic-fixture-v1",
+  "pad_model_version": "synthetic-sequence-v1",
+  "embedding_dimension": 512,
+  "input_format": "PNG",
+  "input_width": 64,
+  "input_height": 64,
+  "subject_count": 16,
+  "frame_count": 3,
+  "license": "Project-generated geometric fixtures; no photos or third-party model weights",
+  "limitations": "Fixture matching only; no face detection, face recognition or real PAD"
+}
