@@ -1,0 +1,67 @@
+package com.unibio.integration.adapter.in.grpc;
+
+import com.unibio.integration.adapter.in.grpc.security.DispatchAssertionVerifier;
+import com.unibio.integration.adapter.in.grpc.security.HmacJwtVerifier.TokenValidationException;
+import com.unibio.integration.application.port.in.SubmitAttendanceCommand;
+import com.unibio.integration.application.port.in.SubmitAttendanceUseCase;
+import com.unibio.integration.grpc.contract.SubmitAttendanceRequest;
+import com.unibio.integration.grpc.contract.SubmitAttendanceResponse;
+import com.unibio.integration.grpc.contract.UniversityIntegrationServiceGrpc;
+import io.grpc.Status;
+import io.grpc.stub.StreamObserver;
+import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
+import net.devh.boot.grpc.server.service.GrpcService;
+
+@Slf4j
+@GrpcService
+@RequiredArgsConstructor
+public class UniversityIntegrationGrpcController
+        extends UniversityIntegrationServiceGrpc.UniversityIntegrationServiceImplBase {
+
+    private final SubmitAttendanceUseCase submitAttendance;
+    private final DispatchAssertionVerifier dispatchAssertions;
+
+    @Override
+    public void submitAttendance(
+            SubmitAttendanceRequest request,
+            StreamObserver<SubmitAttendanceResponse> responseObserver) {
+        SubmitAttendanceCommand command;
+        try {
+            command = AttendanceGrpcMapper.toCommand(request);
+        } catch (IllegalArgumentException exception) {
+            responseObserver.onError(Status.INVALID_ARGUMENT
+                    .withDescription(exception.getMessage())
+                    .asRuntimeException());
+            return;
+        }
+
+        try {
+            dispatchAssertions.verify(request.getDispatchAssertion(), command);
+        } catch (TokenValidationException exception) {
+            responseObserver.onError(Status.PERMISSION_DENIED
+                    .withDescription("dispatch_assertion отсутствует или недействителен")
+                    .asRuntimeException());
+            return;
+        }
+
+        try {
+            SubmitAttendanceResponse response = AttendanceGrpcMapper.toProto(
+                    command.operationId(), submitAttendance.submit(command));
+            responseObserver.onNext(response);
+            responseObserver.onCompleted();
+        } catch (IllegalArgumentException exception) {
+            responseObserver.onError(Status.FAILED_PRECONDITION
+                    .withDescription("Операция конфликтует с существующей операцией")
+                    .asRuntimeException());
+        } catch (Exception exception) {
+            log.error(
+                    "Ошибка gRPC SubmitAttendance: operationId={}, type={}",
+                    command.operationId(),
+                    exception.getClass().getSimpleName());
+            responseObserver.onError(Status.INTERNAL
+                    .withDescription("Не удалось обработать операцию")
+                    .asRuntimeException());
+        }
+    }
+}

@@ -11,8 +11,9 @@ Anti-Corruption Layer между UniBio и университетскими SSO/
 - gRPC-Web `SelfApproveAttendanceThroughQRCode` с protobuf wire codec и отдельными `CONFIRMED`, `REJECTED`, `UNKNOWN`.
 - Внешние сессии привязаны к `userId`, шифруются AES-256-GCM и не попадают в логи.
 - Protobuf-контракт `unibio.integration.v1` подключён из `backend/shared`, Java stubs генерируются при сборке.
+- Внутренний gRPC `SubmitAttendance` доступен на порту `9091`; service identity проверяется через `authorization` metadata, а `dispatch_assertion` — как короткоживущий JWT с привязкой к операции, пользователю и QR.
 
-Публичный endpoint отметки намеренно отсутствует. Следующий инкремент подключит use case к внутреннему gRPC вместе с service identity и проверкой dispatch assertion.
+Публичный endpoint отметки намеренно отсутствует. Формат токенов описан в `../shared/README.md`. Для production необходимо заменить локальные HMAC-ключи на управляемые секреты и включить mTLS.
 
 ## Локальный запуск
 

@@ -21,5 +21,12 @@ ${project.basedir}/../shared/src/main/proto
 - существующие номера полей, типы и RPC не меняются;
 - `UNSPECIFIED = 0` не используется как успешный доменный результат;
 - `dispatch_assertion` и `qr_payload` не попадают в логи;
-- сервисная аутентификация передаётся отдельно от пользовательской и будет добавлена в gRPC-адаптер.
+- сервисная аутентификация передаётся отдельно от пользовательской.
 
+## SubmitAttendance security contract
+
+- Attendance передаёт service identity в gRPC metadata `authorization: Bearer <JWT>`. Токен HS256 содержит `iss=unibio-internal`, `aud=mirea-integration-service`, `sub=attendance-service`, `iat` и `exp`; максимальное время жизни по умолчанию — 5 минут.
+- `dispatch_assertion` — отдельный JWT HS256 от Biometric Service с `iss=biometric-service`, `aud=mirea-integration-service`, обязательными `sub`, `jti`, `iat`, `exp`, `purpose=attendance.dispatch`, `operation_id` и `operation_digest`. Максимальное время жизни по умолчанию — 60 секунд.
+- `sub` и `operation_id` assertion должны совпадать со строковыми UUID `user_id` и `operation_id` запроса.
+- `operation_digest` — Base64URL без padding от `SHA-256(operation_id + "\\n" + user_id + "\\n" + qr_payload)`, где идентификаторы находятся в канонической форме UUID, а `qr_payload` используется без изменений в UTF-8.
+- Ключи service identity и dispatch assertion раздельные. Локальные значения из `.env.example` не предназначены для реального контура; issuer, audience и ключи разных сред также должны быть изолированы.

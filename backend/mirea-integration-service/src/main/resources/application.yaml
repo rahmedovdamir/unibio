@@ -22,9 +22,25 @@ server:
   port: ${SERVER_PORT:8082}
   shutdown: graceful
 
+grpc:
+  server:
+    port: ${GRPC_SERVER_PORT:9091}
+
 unibio:
   integration:
     mode: ${MIREA_INTEGRATION_MODE:mock}
+    grpc:
+      service-identity:
+        issuer: ${SERVICE_IDENTITY_ISSUER:unibio-internal}
+        audience: ${SERVICE_IDENTITY_AUDIENCE:mirea-integration-service}
+        subject: ${ATTENDANCE_SERVICE_IDENTITY:attendance-service}
+        signing-key: ${SERVICE_IDENTITY_SIGNING_KEY:bG9jYWwtc2VydmljZS1pZGVudGl0eS1rZXktMzItYnl0ZXM=}
+        max-token-ttl: ${SERVICE_IDENTITY_MAX_TOKEN_TTL:5m}
+      dispatch-assertion:
+        issuer: ${DISPATCH_ASSERTION_ISSUER:biometric-service}
+        audience: ${DISPATCH_ASSERTION_AUDIENCE:mirea-integration-service}
+        signing-key: ${DISPATCH_ASSERTION_SIGNING_KEY:bG9jYWwtZGlzcGF0Y2gtYXNzZXJ0aW9uLWtleS0zMi1ieXRlcw==}
+        max-token-ttl: ${DISPATCH_ASSERTION_MAX_TOKEN_TTL:60s}
     pulse:
       base-url: ${PULSE_BASE_URL:https://pulse.mirea.ru}
       allowed-hosts: ${PULSE_ALLOWED_HOSTS:pulse.mirea.ru,attendance-app.mirea.ru,attendance.mirea.ru,att.mirea.ru}
@@ -47,4 +63,3 @@ logging:
   level:
     "[com.unibio.integration]": INFO
     "[org.hibernate.SQL]": WARN
-
