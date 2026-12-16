@@ -1,0 +1,26 @@
+syntax = "proto3";
+package unibio.integration.v1;
+option java_package = "com.unibio.integration.grpc.contract";
+option java_multiple_files = true;
+option java_outer_classname = "EnrollmentPhotoServiceContract";
+
+// Вызывается только Biometric после проверки согласия и текущей идентичности.
+service EnrollmentPhotoService {
+  rpc GetEnrollmentPhoto(GetEnrollmentPhotoRequest) returns (GetEnrollmentPhotoResponse);
+}
+enum EnrollmentPhotoSource {
+  ENROLLMENT_PHOTO_SOURCE_UNSPECIFIED = 0;
+  ENROLLMENT_PHOTO_SOURCE_MOCK = 1;
+}
+
+message GetEnrollmentPhotoRequest {
+  string subject_id = 1;
+  string university_issuer = 2;
+  string external_subject = 3;
+}
+message GetEnrollmentPhotoResponse {
+  string subject_id = 1;
+  bytes image = 2;
+  // Пока реализован только синтетический источник, не настоящий СДО.
+  EnrollmentPhotoSource source = 3;
+}

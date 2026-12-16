@@ -63,3 +63,15 @@ ${project.basedir}/../shared/src/main/proto
 
 Caller — только `biometric-service`; отдельный Engine JWT key, audience `biometric-engine-mock`,
 TTL ≤ 60 с; deadline ≤ 30 с. Лимиты и подробности: `../biometric-engine/README.md`.
+
+## Session context and enrollment photo
+
+- `identity/v1/session_service.proto`: private ResolveSession, только service caller biometric-service.
+  Ответ — Identity assertion: issuer unibio-identity, audience biometric-service, TTL ≤ 30 с,
+  subject UUID, binding локальной сессии, её expiry и проверенный university subject/source.
+  Ключ assertion отдельный; исходный session token и assertion не возвращаются браузеру.
+- `integration/v1/enrollment_photo_service.proto`: только biometric-service, после проверки
+  consent/ownership. Integration проверяет issuer/external subject mock-аккаунта и возвращает
+  source MOCK. Изображение не является настоящим фото СДО; другие источники ещё не реализованы.
+- Оба RPC имеют deadlines и service identity; ни один публичный API не принимает source photo
+  или verified subject от клиента. User identity не заменяет service identity.

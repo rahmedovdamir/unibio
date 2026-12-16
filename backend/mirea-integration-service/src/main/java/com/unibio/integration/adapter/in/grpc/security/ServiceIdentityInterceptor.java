@@ -2,6 +2,7 @@ package com.unibio.integration.adapter.in.grpc.security;
 
 import com.unibio.integration.adapter.in.grpc.security.HmacJwtVerifier.TokenValidationException;
 import com.unibio.integration.grpc.contract.UniversityIntegrationServiceGrpc;
+import com.unibio.integration.grpc.contract.EnrollmentPhotoServiceGrpc;
 import com.unibio.integration.grpc.contract.UniversityIdentityServiceGrpc;
 import io.grpc.Metadata;
 import io.grpc.ServerCall;
@@ -41,7 +42,8 @@ public class ServiceIdentityInterceptor implements ServerInterceptor {
         String method = call.getMethodDescriptor().getFullMethodName();
         boolean attendanceMethod = SUBMIT_ATTENDANCE_METHOD.equals(method);
         boolean identityMethod = UNIVERSITY_IDENTITY_METHODS.contains(method);
-        if (!attendanceMethod && !identityMethod) {
+        boolean photoMethod = EnrollmentPhotoServiceGrpc.getGetEnrollmentPhotoMethod().getFullMethodName().equals(method);
+        if (!attendanceMethod && !identityMethod && !photoMethod) {
             return next.startCall(call, headers);
         }
 
@@ -56,7 +58,7 @@ public class ServiceIdentityInterceptor implements ServerInterceptor {
         }
         boolean allowed = attendanceMethod
                 ? serviceIdentities.isAllowed(identity)
-                : serviceIdentities.isIdentityAllowed(identity);
+                : photoMethod ? serviceIdentities.isBiometricAllowed(identity) : serviceIdentities.isIdentityAllowed(identity);
         if (!allowed) {
             call.close(Status.PERMISSION_DENIED
                             .withDescription("Service identity не авторизована для вызванного RPC"),

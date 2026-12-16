@@ -5,6 +5,7 @@ services:
       POSTGRES_DB: integration
       POSTGRES_USER: unibio
       POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
+      BIOMETRIC_DB_PASSWORD: ${BIOMETRIC_DB_PASSWORD:-biometric}
     ports:
       - "5432:5432"
     healthcheck:
@@ -20,9 +21,10 @@ services:
     image: postgres:17-alpine
     environment:
       PGPASSWORD: ${DB_PASSWORD:-postgres}
+      BIOMETRIC_DB_PASSWORD: ${BIOMETRIC_DB_PASSWORD:-biometric}
     volumes:
       - ./infrastructure/postgres/init:/init:ro
-    command: ["psql", "-v", "ON_ERROR_STOP=1", "-h", "postgres", "-U", "unibio", "-d", "integration", "-f", "/init/01-create-identity-database.sql"]
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-h", "postgres", "-U", "unibio", "-d", "integration", "-f", "/init/01-create-identity-database.sql", "-f", "/init/02-create-biometric-database.sql"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -65,11 +67,14 @@ services:
       INTEGRATION_GRPC_PORT: 9091
       SERVICE_IDENTITY_SIGNING_KEY: ${SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtc2VydmljZS1pZGVudGl0eS1rZXktMzItYnl0ZXM=}
       IDENTITY_SERVICE_IDENTITY: identity-service
+      IDENTITY_RESOLUTION_SIGNING_KEY: ${IDENTITY_RESOLUTION_SIGNING_KEY:-bG9jYWwtaWRlbnRpdHktcmVzb2x1dGlvbi1rZXktMzItYnl0ZXM=}
+      USER_ASSERTION_SIGNING_KEY: ${USER_ASSERTION_SIGNING_KEY:-bG9jYWwtdXNlci1hc3NlcnRpb24ta2V5LTMyLWJ5dGVz}
       MIREA_LOGIN_REDIRECT_URI: http://localhost:8081/api/v1/auth/mirea/callback
       MIREA_ALLOWED_AUTHORIZATION_ENDPOINTS: http://localhost:8082/mock/sso/authorize
       LOGIN_FRONTEND_SUCCESS_URI: ${LOGIN_FRONTEND_SUCCESS_URI:-http://localhost:3000/login?status=success}
     ports:
       - "8081:8081"
+    expose: ["9093"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -100,6 +105,39 @@ services:
     pids_limit: 128
     mem_limit: 512m
     cpus: 1.0
+
+  biometric-service:
+    profiles: ["biometric"]
+    build:
+      context: ./backend
+      dockerfile: biometric-service/Dockerfile
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/biometric
+      DB_USERNAME: biometric
+      DB_PASSWORD: ${BIOMETRIC_DB_PASSWORD:-biometric}
+      IDENTITY_GRPC_HOST: identity-service
+      INTEGRATION_GRPC_HOST: mirea-integration-service
+      ENGINE_GRPC_HOST: biometric-engine
+      IDENTITY_RESOLUTION_SIGNING_KEY: ${IDENTITY_RESOLUTION_SIGNING_KEY:-bG9jYWwtaWRlbnRpdHktcmVzb2x1dGlvbi1rZXktMzItYnl0ZXM=}
+      USER_ASSERTION_SIGNING_KEY: ${USER_ASSERTION_SIGNING_KEY:-bG9jYWwtdXNlci1hc3NlcnRpb24ta2V5LTMyLWJ5dGVz}
+      SERVICE_IDENTITY_SIGNING_KEY: ${SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtc2VydmljZS1pZGVudGl0eS1rZXktMzItYnl0ZXM=}
+      ENGINE_SERVICE_IDENTITY_SIGNING_KEY: ${ENGINE_SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtZW5naW5lLXNlcnZpY2UtaWRlbnRpdHkta2V5LTMyLWJ5dGVz}
+      BIOMETRIC_MASTER_KEY: ${BIOMETRIC_MASTER_KEY:-VLcJBt2WV1ghlD2/DLEb76SJ76Uy9CLkXfTMxUWKWR0=}
+      BIOMETRIC_CHALLENGE_KEY: ${BIOMETRIC_CHALLENGE_KEY:-bG9jYWwtYmlvbWV0cmljLWNoYWxsZW5nZS1rZXktMzItYnl0ZXM=}
+    ports: ["8083:8083"]
+    networks: [default, biometric]
+    read_only: true
+    tmpfs: ["/tmp:size=32m"]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+      identity-service:
+        condition: service_started
+      mirea-integration-service:
+        condition: service_started
+      biometric-engine:
+        condition: service_healthy
 
 networks:
   biometric:

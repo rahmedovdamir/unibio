@@ -30,6 +30,10 @@ server:
 
 unibio:
   identity:
+    internal:
+      port: ${IDENTITY_GRPC_PORT:9093}
+      caller-key: ${IDENTITY_RESOLUTION_SIGNING_KEY:bG9jYWwtaWRlbnRpdHktcmVzb2x1dGlvbi1rZXktMzItYnl0ZXM=}
+      assertion-key: ${USER_ASSERTION_SIGNING_KEY:bG9jYWwtdXNlci1hc3NlcnRpb24ta2V5LTMyLWJ5dGVz}
     login:
       redirect-uri: ${MIREA_LOGIN_REDIRECT_URI:http://localhost:8081/api/v1/auth/mirea/callback}
       frontend-success-uri: ${LOGIN_FRONTEND_SUCCESS_URI:http://localhost:3000/login?status=success}

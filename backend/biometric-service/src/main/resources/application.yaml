@@ -1,0 +1,52 @@
+spring:
+  application:
+    name: biometric-service
+  datasource:
+    url: ${DB_URL:jdbc:postgresql://localhost:5432/biometric}
+    username: ${DB_USERNAME:biometric}
+    password: ${DB_PASSWORD:biometric}
+    driver-class-name: org.postgresql.Driver
+  flyway:
+    enabled: true
+    default-schema: biometric
+
+server:
+  port: ${SERVER_PORT:8083}
+  shutdown: graceful
+  error:
+    include-message: never
+    include-binding-errors: never
+    include-stacktrace: never
+    include-exception: false
+
+biometric:
+  mode: ${BIOMETRIC_MODE:mock}
+  cleanup-enabled: true
+  master-key: ${BIOMETRIC_MASTER_KEY:VLcJBt2WV1ghlD2/DLEb76SJ76Uy9CLkXfTMxUWKWR0=}
+  challenge-key: ${BIOMETRIC_CHALLENGE_KEY:bG9jYWwtYmlvbWV0cmljLWNoYWxsZW5nZS1rZXktMzItYnl0ZXM=}
+  rpc:
+    assertion-key: ${USER_ASSERTION_SIGNING_KEY:bG9jYWwtdXNlci1hc3NlcnRpb24ta2V5LTMyLWJ5dGVz}
+    identity:
+      host: ${IDENTITY_GRPC_HOST:localhost}
+      port: ${IDENTITY_GRPC_PORT:9093}
+      audience: identity-service
+      signing-key: ${IDENTITY_RESOLUTION_SIGNING_KEY:bG9jYWwtaWRlbnRpdHktcmVzb2x1dGlvbi1rZXktMzItYnl0ZXM=}
+    integration:
+      host: ${INTEGRATION_GRPC_HOST:localhost}
+      port: ${INTEGRATION_GRPC_PORT:9091}
+      audience: mirea-integration-service
+      signing-key: ${SERVICE_IDENTITY_SIGNING_KEY:bG9jYWwtc2VydmljZS1pZGVudGl0eS1rZXktMzItYnl0ZXM=}
+    engine:
+      host: ${ENGINE_GRPC_HOST:localhost}
+      port: ${ENGINE_GRPC_PORT:9092}
+      audience: biometric-engine-mock
+      signing-key: ${ENGINE_SERVICE_IDENTITY_SIGNING_KEY:bG9jYWwtZW5naW5lLXNlcnZpY2UtaWRlbnRpdHkta2V5LTMyLWJ5dGVz}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,prometheus
+  endpoint:
+    health:
+      show-details: never

@@ -6,11 +6,12 @@
 
 - `backend/identity-service` — mock login/password + MFA через Integration, локальный пользователь, opaque-сессия, запись тестового согласия, `/auth/session`, `/me` и logout.
 - `backend/mirea-integration-service` — mock/Pulse attendance adapters, защищённый `SubmitAttendance`, а также mock-only University Identity login/MFA gRPC с попытками в БД.
+- `backend/biometric-service` — согласия и synthetic enrollment: зашифрованный кандидат, PAD/1:1 gate, привязка к сессии, отзыв/удаление.
 - `backend/biometric-engine` — Python gRPC Engine: OpenCV + YuNet + SFace на CPU, версионированные шаблоны, quality gate и отдельный synthetic-провайдер для тестов. PAD пока не подключён.
 - `backend/shared` — версионированные protobuf-контракты внутренних gRPC API.
 - `ARCHITECTURE.md` — целевая архитектура платформы.
 
-Реальный SSO/MFA/Pulse, Biometric Service, Attendance Service и frontend пока не реализованы. Реальные запросы к МИРЭА по умолчанию отключены.
+Реальный SSO/MFA/Pulse, источник фото СДО, production consent/PAD, verification grants, Attendance Service и frontend пока не реализованы. Реальные запросы к МИРЭА по умолчанию отключены.
 
 ## Локальная проверка
 
@@ -51,12 +52,13 @@ Mock login (через REST, все POST требуют CSRF):
 6. `/auth/session`, `/me` и logout используют только серверную сессию.
 
 Формат запросов: [Identity README](backend/identity-service/README.md).
-Сверка с архитектурой и оставшаяся работа: [статус backend](backend/IMPLEMENTATION_STATUS.md).
+Регистрация биометрического тестового профиля и оставшаяся работа: [Biometric Service](backend/biometric-service/README.md).
 
 Cookie имеет `Secure`, поэтому для стенда за reverse proxy нужен HTTPS. Не отключайте флаги cookie ради локального запуска и не переносите токен в `localStorage`.
 
 Engine устанавливается и запускается отдельно: [инструкция](backend/biometric-engine/README.md).
-Профиль Compose `biometric` добавляет Engine в закрытой сети; GPU не требуется.
+Профиль Compose `biometric` добавляет Biometric Service, его БД и Engine в закрытой сети; GPU не требуется.
+Для полного synthetic enrollment: `ENGINE_PROVIDER=synthetic docker compose --profile biometric up --build`.
 
 Подробности:
 

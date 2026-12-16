@@ -38,6 +38,10 @@ public class ServiceIdentityVerifier {
         return properties.getSubject().equals(identity);
     }
 
+    boolean isBiometricAllowed(String identity) {
+        return "biometric-service".equals(identity);
+    }
+
     boolean isIdentityAllowed(String identity) {
         return properties.getIdentitySubject().equals(identity);
     }

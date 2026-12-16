@@ -15,6 +15,9 @@ spring:
     default-schema: identity
 
 unibio:
+  identity:
+    internal:
+      enabled: false
   integration:
     client:
       host: localhost

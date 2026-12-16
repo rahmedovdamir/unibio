@@ -68,3 +68,12 @@ approved provider и reconciliation UNKNOWN. Реальный Pulse требуе
 сессии и согласованной проверки upstream-контракта. Наличие адаптера не означает проверенную
 работу реальной отметки. Очистка expired attempts и account lock rows пока отсутствует;
 для production нужны также общие/IP-лимиты на edge.
+
+## Enrollment photo mock boundary
+
+Private `EnrollmentPhotoService.GetEnrollmentPhoto` доступен только service identity
+biometric-service. Проверяет university issuer/external subject configured mock account;
+другой аккаунт получает NOT_FOUND. Возвращает геометрический synthetic-fixture-v1 PNG
+source MOCK, совместимый с тестовым Engine. Настоящее фото СДО не скачивается.
+HTTP-ручки получения фото и произвольных URL нет. Реальный источник требует отдельного
+адаптера с verified subject → external session и разрешением Biometric consent boundary.

@@ -1,0 +1,12 @@
+syntax = "proto3";
+package unibio.identity.v1;
+option java_package = "com.unibio.identity.grpc.contract";
+option java_multiple_files = true;
+option java_outer_classname = "SessionServiceContract";
+
+// Только доверенные сервисы. Browser token и assertion нельзя журналировать.
+service SessionService {
+  rpc ResolveSession(ResolveSessionRequest) returns (ResolveSessionResponse);
+}
+message ResolveSessionRequest { string session_token = 1; }
+message ResolveSessionResponse { string identity_assertion = 1; }
