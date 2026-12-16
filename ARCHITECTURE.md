@@ -110,7 +110,7 @@ Nginx выполняет TLS termination, маршрутизацию, огран
 
 Bounded Context: Identity & Access. Агрегаты `User`, `ExternalAccountLink`, `Session`, `RegisteredClient`.
 
-- Вход через адаптер МИРЭА; сопоставление проверенного идентификатора `(issuer, external_subject)` с внутренним UUID.
+- Приём логина, пароля и кода 2FA от фронтенда UniBio и передача в Integration без сохранения секретов; сопоставление проверенного идентификатора `(issuer, external_subject)` с внутренним UUID.
 - Локальная сессия: cookie `__Host-unibio` с Secure, HttpOnly, SameSite=Lax, Path=/; CSRF-защита для изменяющих операций. Длительность и продление по политике.
 - Внутренние короткоживущие assertions для передачи идентичности сервисам, подпись, audience, issuer и срок; пользовательские полномочия не подменяют service identity.
 - Роли STUDENT, SUPPORT, ADMIN, SECURITY_AUDITOR; администратор не получает автоматически доступ к биометрии. Повторное подтверждение для чувствительных операций.
@@ -121,7 +121,7 @@ Bounded Context: Identity & Access. Агрегаты `User`, `ExternalAccountLin
 
 Bounded Context: University Integration. Агрегаты `ExternalSession`, `LoginAttempt`, `UpstreamOperation`.
 
-- Единственная точка взаимодействия с Pulse и университетским SSO.
+- Единственная точка взаимодействия с Pulse и университетским SSO: серверный вход по логину/паролю, обработка MFA challenge и подтверждающего кода из формы UniBio.
 - Внешние токены/сессии принадлежат конкретному пользователю, шифруются и не выходят в другие сервисы или браузер. Refresh сериализуется по аккаунту; при отзыве/истечении требуется вход.
 - Профиль, расписание и доступное фото запрашиваются через разрешённые методы. Отсутствие фото — штатный сценарий.
 - Принимает команды отметки только от Attendance с действительным серверным разрешением, связанным с текущей операцией. Самостоятельной публичной ручки отметки нет.
@@ -133,7 +133,7 @@ Bounded Context: University Integration. Агрегаты `ExternalSession`, `Lo
 Bounded Context: Biometric Lifecycle & Verification. Агрегаты `BiometricProfile`, `TemplateVersion`, `Consent`, `EnrollmentJob`, `VerificationTransaction`, `VerificationGrant`.
 
 - Единственный владелец биометрических данных и состояния согласий; модули Consent и Profile отделены внутри сервиса, чтобы атомарно проверять доступ и версию.
-- Регистрация, проверка качества, верификация 1:1, обновление, блокирование, удаление.
+- Регистрация эталона из фото СДО с обязательным подтверждением через камеру (PAD + сравнение 1:1) до активации; проверка качества, обновление, блокирование, удаление.
 - Контроль версии шаблона, версии модели, происхождения, политики сравнения и срока хранения.
 - Оркестрация массовой регистрации; подготовка заданий и их обработка собственным worker-процессом из того же сервиса.
 - Одноразовое подтверждение личности для внешней операции. Стороннему клиенту не выдаются эмбеддинги, фото или индивидуальный similarity score.
@@ -265,7 +265,7 @@ Domain не импортирует Spring MVC, JPA, gRPC, Kafka, OpenCV, SDK п�
 
 | Отправитель → получатель | Протокол | Операция |
 |---|---|---|
-| Frontend → Identity | REST / HTTPS | Login, callback, session, logout |
+| Frontend → Identity | REST / HTTPS | Login + password, MFA confirmation, session, logout |
 | Frontend → Biometric | REST / HTTPS | Consent, enrollment, verify, status, revoke |
 | Frontend → Attendance | REST / HTTPS | Расписание, QR attempt, status |
 | External Client → Biometric | REST / HTTPS | Создание ограниченной verification transaction |
@@ -544,27 +544,33 @@ sequenceDiagram
     participant ID as Identity Service
     participant I as Integration Service
     participant S as University SSO
-    F->>ID: Start login
-    ID->>I: Create authorized login transaction
-    I-->>ID: Official redirect URL + correlation
-    ID-->>F: Redirect to university login
-    F->>S: Login + university MFA / required actions
-    S-->>F: Redirect with authorization response
-    F->>ID: Callback
-    ID->>I: Complete login transaction
-    I->>S: Supported token exchange / profile
-    S-->>I: Verified identity + authorized session
-    I->>I: Encrypt external session
+    F->>F: Review documents and give account data consent if required
+    F->>ID: Submit university login + password + consent reference over HTTPS
+    ID->>I: Start login with browser-bound attempt
+    I->>S: Login through university SSO protocol
+    S-->>I: MFA challenge
+    I-->>ID: CHALLENGE_REQUIRED + opaque challenge reference
+    ID-->>F: Show confirmation code form
+    F->>ID: Submit confirmation code + challenge reference
+    ID->>I: Complete MFA for bound login attempt
+    I->>S: Submit confirmation code
+    S-->>I: Authenticated session
+    I->>S: Token exchange / Pulse session bootstrap / profile
+    S-->>I: Verified identity + authorized Pulse session
+    I->>I: Encrypt external session, bind to account
     I-->>ID: Verified external subject + link reference
-    ID->>ID: Upsert local user, rotate session
+    ID->>ID: Upsert local user, bind external session to internal UUID
+    ID->>ID: Rotate local session
     ID-->>F: Secure local session cookie
 ```
 
-Схема предполагает согласованный redirect-based flow (OAuth/OIDC, если поддерживается). Используем state, nonce, PKCE там, где применимо, фиксированный redirect URI, проверку issuer/audience/signature и одноразовый callback. Callback вызывается один раз, попытка привязана к браузерной сессии, expired/replayed state отклоняется. Учетные данные вводятся на университетской странице. UniBio не хранит пароль, OTP или чужие client secrets. Вход через QR SSO тоже возможен только в поддерживаемом университетом режиме.
+Пользователь входит через форму на фронтенде UniBio: вводит университетский логин и пароль, затем подтверждающий код двухфакторной аутентификации. При отсутствии запроса MFA со стороны университета вход завершается без шага ввода кода. Переход на университетскую страницу для ввода учётных данных не требуется. Frontend передаёт данные по HTTPS в Identity, который проверяет привязку попытки к браузеру и передаёт их по защищённому внутреннему gRPC в Integration. Только Integration выполняет запросы к университетскому SSO и Pulse; Identity не реализует внешний протокол.
 
-В случае отсутствия официальной регистрации клиента — согласуем тестовый контракт с ИТ-службой или используем mock SSO. Наличие стороннего бота не даёт разрешения копировать его закрытый поток или обходить MFA/required actions. Не имитируем официальный клиент без разрешения. Если вуз предоставит согласованный альтернативный MFA-контракт, поддерживаем состояния `CHALLENGE_REQUIRED` / `REQUIRED_ACTION` / `AUTHENTICATED` и минимизируем обработку секретов; при отсутствии такого контракта не строим свою страницу сбора паролей/OTP.
+Integration реализует серверный поток по образцу `muskhnv/pymirea` и `go-mirea/auth`: login, MFA challenge, подтверждение OTP, обмен кода на токены с PKCE там, где он используется upstream, и получение cookies сессии Pulse. `go-mirea/session` служит ориентиром для использования готовой сессии при отметке посещаемости. Университетские redirects и callbacks, необходимые протоколу, обрабатываются внутри Integration с проверкой допустимых адресов и параметров корреляции. Поддерживаем состояния `CHALLENGE_REQUIRED` / `REQUIRED_ACTION` / `AUTHENTICATED` / `FAILED`; неподдерживаемое required action возвращает явную ошибку, а не успешный вход.
 
-### 7.2. Первичная регистрация из фото
+Пароль и OTP обрабатываются только на время соответствующего запроса: не сохраняются в БД, Redis, Kafka, логах, трассировках или браузерных хранилищах; поля формы очищаются после отправки. Данные продолжения MFA (cookies, hidden fields, PKCE verifier) остаются в Integration в короткоживущем защищённом серверном состоянии. Браузер получает только непрозрачную ссылку на challenge, связанную с попыткой входа и браузерной сессией; действуют TTL, ограничение числа попыток и защита от повторного использования после успешного подтверждения. Login и MFA endpoints защищены от CSRF и перебора, тела запросов исключены из журналирования на proxy и в сервисах. После подтверждённого входа внешняя сессия шифруется в Integration и связывается с внутренним UUID через проверенный `(issuer, external_subject)`; браузер получает только локальную cookie UniBio.
+
+### 7.2. Первичная регистрация из фото СДО и подтверждение через камеру
 
 ```mermaid
 sequenceDiagram
@@ -572,20 +578,36 @@ sequenceDiagram
     participant B as Biometric Service
     participant I as Integration Service
     participant E as Biometric Engine
-    F->>B: Consent + start enrollment
+    F->>B: Complete separate biometric consent document
+    B->>B: Verify and record legally valid consent
+    F->>B: Start enrollment
     B->>B: Verify identity, purpose, legal mode
-    B->>I: Get authorized source photo
-    I-->>B: Photo / unavailable
-    B->>E: Extract and validate quality
+    B->>I: Get SDO photo for verified current subject
+    I-->>B: Authorized SDO photo / unavailable
+    B->>E: Extract reference embedding and validate quality
     E-->>B: Template candidate / unsuitable
-    B->>B: Encrypt candidate, mark pending confirmation
-    B-->>F: Confirmation required or new capture needed
-    F->>B: Complete authorized identity proofing
-    B->>B: Activate verified version if consent valid
-    B-->>F: Profile status ACTIVE
+    B->>B: Encrypt SDO template candidate, mark PENDING_CONFIRMATION
+    B-->>F: Camera confirmation challenge + expiry
+    F->>F: Enable camera and capture fresh frames
+    F->>B: Fresh capture bound to enrollment challenge
+    B->>E: PAD + extract probe + compare 1:1 with SDO reference
+    E-->>B: Presentation, quality and similarity results
+    alt PAD passed, face matched, challenge and consent valid
+        B->>B: Consume challenge and activate SDO template atomically
+        B-->>F: Profile status ACTIVE
+    else Mismatch, failed PAD, unsuitable capture or expired challenge
+        B->>B: Keep profile inactive, apply retry limits
+        B-->>F: Confirmation failed / new challenge required
+    end
 ```
 
-Исходное фото из ЛК является кандидатом на эталон, а не доказательством того, кто сейчас пользуется аккаунтом. Проверяем происхождение и привязку к проверенному subject. При отсутствии разрешения на использование фото не скачиваем его. Для локального прототипа используем синтетический источник. Для согласованного провайдера следуем его процедуре регистрации, не пытаемся импортировать произвольные локальные embeddings в ЕБС.
+При первой регистрации Integration получает фото текущего пользователя из СДО (университетского личного кабинета) с проверкой происхождения и привязки к подтверждённому `(issuer, external_subject)`. Biometric Engine формирует из этого фото эталонный вектор. Biometric Service сохраняет его зашифрованным со статусом `PENDING_CONFIRMATION`; такой профиль ещё нельзя использовать для отметки посещаемости.
+
+Затем пользователь включает камеру на фронтенде UniBio и подтверждает принадлежность эталона свежим захватом. Сервер выполняет проверку качества, живого присутствия (PAD) и сравнение 1:1 с вектором из фото СДО. Профиль переходит в `ACTIVE` только при успешном результате всех проверок, действующем согласии и одноразовом challenge, связанном с пользователем, сессией и регистрацией. Проверка и потребление challenge выполняются сервером; клиентский флаг успешности не принимается. Сохраняем эталон из СДО; кадр камеры используется для подтверждения и не заменяет его.
+
+При несовпадении лиц, провале PAD или истечении challenge профиль остаётся неактивным; повторные попытки ограничиваются. При отсутствии фото СДО или его непригодном качестве регистрация не завершается: требуется пригодное фото из подтверждённого источника либо отдельная процедура подтверждения личности. Произвольная загрузка фото или кадр камеры не позволяют обойти сравнение с фото СДО. Неподтверждённый кандидат имеет ограниченный срок хранения и удаляется после истечения срока или отмены регистрации; исходные фото и кадры не сохраняются долговременно.
+
+При отсутствии разрешения на использование фото не скачиваем его. Для локального прототипа используем синтетический источник. Для согласованного провайдера следуем его процедуре регистрации, не пытаемся импортировать произвольные локальные embeddings в ЕБС.
 
 ### 7.3. Перезапись биометрии
 
@@ -593,7 +615,7 @@ sequenceDiagram
 stateDiagram-v2
     [*] --> NOT_REGISTERED
     NOT_REGISTERED --> PENDING_CONFIRMATION: enrollment candidate
-    PENDING_CONFIRMATION --> ACTIVE: identity proofing + consent
+    PENDING_CONFIRMATION --> ACTIVE: live camera matches SDO reference + PAD + consent
     PENDING_CONFIRMATION --> NEEDS_REENROLLMENT: quality failure
     NEEDS_REENROLLMENT --> PENDING_CONFIRMATION: new approved capture
     ACTIVE --> ACTIVE: atomic replacement of verified version
@@ -719,8 +741,8 @@ public interface UniversityAttendancePort {
 }
 
 public interface UniversityIdentityPort {
-    LoginStart startLogin(LoginContext context);
-    VerifiedUniversityIdentity finishLogin(LoginCallback callback);
+    LoginResult startLogin(LoginCredentials credentials, LoginContext context);
+    LoginResult completeMfa(MfaConfirmation confirmation, LoginContext context);
     UniversityProfile getProfile(ExternalSessionReference session);
 }
 
@@ -759,8 +781,8 @@ If a permitted official SDK is available, use it. If official protocol is gRPC-w
 
 | Method | Endpoint | Назначение |
 |---|---|---|
-| GET | `/auth/mirea/start` | Инициация согласованного SSO flow |
-| GET | `/auth/mirea/callback` | Обработка авторизационного ответа |
+| POST | `/auth/mirea/login` | Логин и пароль в теле запроса; результат `CHALLENGE_REQUIRED` со ссылкой на challenge либо `AUTHENTICATED` с локальной cookie |
+| POST | `/auth/mirea/mfa` | Ссылка на challenge и подтверждающий код в теле запроса; завершение входа и выдача локальной cookie |
 | GET | `/auth/session` | Текущая сессия |
 | POST | `/auth/logout` | Завершение сессии |
 | GET | `/me` | Минимальный профиль текущего пользователя |
@@ -840,16 +862,16 @@ src/
 
 | Экран | Функции |
 |---|---|
-| Вход | Переход на университетский SSO, статус MFA/ошибки |
+| Вход | Форма логина/пароля, блок «Документы и согласия» (§10.2.1), затем код 2FA; статусы challenge, expiry и ошибок |
 | Главная | Статус подключения, профиль биометрии, сегодняшнее расписание |
-| Моя биометрия | Согласия, регистрация, тест, повторная регистрация, удаление |
+| Моя биометрия | Оформление отдельного биометрического согласия до получения фото СДО и захвата камерой (§10.2.1), регистрация, тест, повторная регистрация, отзыв и удаление |
 | Сканирование QR | Камера, декодирование, подготовка проверки, deadline |
 | Подтверждение | Явное согласие на текущую операцию, захват/провайдер, обратная связь |
 | Результат | Подтверждено Pulse / отказ / неопределённо / тестовая отметка |
 | История | Собственные попытки, минимальные статусы |
 | Администрирование | Агрегированная статистика batch, аудит по правам; без просмотра лиц |
 
-`navigator.mediaDevices.getUserMedia` требует безопасного контекста HTTPS (локальные исключения для разработки). QR — ZXing JS/browser; native BarcodeDetector только как progressive enhancement. Камеру останавливаем через `track.stop()` при уходе со страницы, освобождаем временные кадры. Не загружаем файлы вместо live capture для проверки. Учитываем iOS/Android, ограничения встроенного WebView, отказ в разрешении камеры и доступный альтернативный сценарий. Service worker не кеширует `/api/`, auth callbacks, изображения, ответы с данными; секреты не помещаются в localStorage. CSP, frame-ancestors, ограниченная Permissions-Policy, no-store для чувствительных ответов. Face ID Apple не предоставляет нам шаблон; WebAuthn — отдельный дополнительный способ входа, не эквивалент нашей 1:1 проверке по фото и может использовать PIN.
+`navigator.mediaDevices.getUserMedia` требует безопасного контекста HTTPS (локальные исключения для разработки). QR — ZXing JS/browser; native BarcodeDetector только как progressive enhancement. Камеру останавливаем через `track.stop()` при уходе со страницы, освобождаем временные кадры. Не загружаем файлы вместо live capture для проверки. Учитываем iOS/Android, ограничения встроенного WebView, отказ в разрешении камеры и доступный альтернативный сценарий. Service worker не кеширует `/api/`, запросы входа и MFA, изображения, ответы с данными; логин, пароль, OTP и токены не помещаются в localStorage, sessionStorage или IndexedDB. CSP, frame-ancestors, ограниченная Permissions-Policy, no-store для чувствительных ответов. Face ID Apple не предоставляет нам шаблон; WebAuthn — отдельный дополнительный способ входа, не эквивалент нашей 1:1 проверке по фото и может использовать PIN.
 
 ## 10. Информационная безопасность и законодательство
 
@@ -876,11 +898,28 @@ src/
 
 **Камеры и 1:N не входят в MVP.** Никакого подключения CCTV или пассивной идентификации людей. Возможный будущий сценарий — добровольная 1:1 проверка на согласованном терминале, отдельная правовая/ИБ оценка; расширение на иной сценарий не следует автоматически из наличия платформы.
 
+### 10.2.1. Документы и согласия при входе и регистрации
+
+На экранах входа и первичной регистрации размещаем блок «Документы и согласия», реализующий пользовательскую часть требований §10.2. Используем конкретные названия документов и целей; общей кнопки «Согласен с правовыми нормами» недостаточно. Политика обработки персональных данных доступна по ссылке до отправки формы. Согласия оформляются отдельно от пользовательского соглашения и ознакомления с политикой; флажки по умолчанию сняты.
+
+| Этап | Элемент интерфейса | Поведение |
+|---|---|---|
+| Первый вход / регистрация аккаунта | Ссылка «Политика обработки персональных данных», отдельный флажок «Даю согласие на обработку персональных данных для входа и работы в UniBio» со ссылкой на полный текст согласия; кнопка «Согласиться и войти» | До отправки логина и пароля пользователь знакомится с документами и выражает согласие для обработки на этом основании. Биометрическое согласие не является условием обычного входа |
+| Регистрация биометрии | Отдельный флажок «Даю согласие на обработку биометрических персональных данных для регистрации и подтверждения личности при отметке посещаемости», ссылка на полный текст; кнопка «Оформить согласие и продолжить» | Сначала оформляется юридически действительное согласие, затем разрешаются получение фото из СДО, извлечение и хранение шаблона и подтверждение через камеру |
+| Повторный вход / повторная регистрация | Статус ранее оформленных согласий и ссылки на их версии | Сервер проверяет действительность, цель и срок; повторное оформление требуется при истечении, отзыве или изменении объёма обработки, требующем нового согласия. Действующее согласие не запрашиваем заново при каждом входе |
+| Личный кабинет → «Документы и согласия» | Просмотр оформленных документов и кнопка «Отозвать согласие на обработку биометрических данных» | Отзыв блокирует новые биометрические проверки и запускает предусмотренную процедуру удаления; показываем альтернативный способ отметки без биометрии |
+
+Полный текст каждого согласия определяет оператора, цель, состав данных и действий, используемый источник фото СДО, формирование и хранение вектора лица, проверку камерой, сроки, получателей/обработчиков и способ отзыва в применимом объёме. Для биометрии кнопка запускает предусмотренное §10.2 оформление отдельного документа с требуемой электронной подписью; один флажок, университетский OTP или разрешение браузера на камеру сами по себе не считаются таким оформлением. Отказ от биометрии не препятствует обычному входу и доступу к альтернативному сценарию.
+
+Identity фиксирует согласие для входа и обработки данных аккаунта, Biometric Service — биометрическое согласие. На сервере сохраняем пользователя, тип и цель согласия, версию и хеш точного текста, время оформления, срок действия, ссылку на доказательство оформления/подписанный документ и время отзыва. До подтверждения личности действие на форме входа связано с серверной попыткой, после успешного входа — с проверенным пользователем; отдельная запись не содержит пароль или OTP. Значение `accepted=true` от клиента без серверной проверки версии документа и требуемого доказательства не разрешает биометрическую обработку.
+
+Согласия покрывают волеизъявление пользователя; обязанности оператора из §10.2 (правовой режим, уведомления, локализация, защита данных и допустимость источника) выполняются отдельно и не заменяются кнопкой на фронтенде.
+
 ### 10.3. Threat model
 
 | Угроза | Мера |
 |---|---|
-| Подмена учётной записи / phishing | Официальный SSO, проверка issuer/state/nonce, MFA, не собирать пароль/OTP |
+| Подмена учётной записи / phishing | Форма входа на домене UniBio по HTTPS, серверная проверка университетской идентичности, MFA, привязка challenge к браузеру, CSRF и rate limiting; пароль/OTP не сохраняются |
 | Кража сессии | Secure HttpOnly cookies, CSRF, rotation, TTL, revocation |
 | IDOR/BOLA | Subject ownership и scope на каждом endpoint |
 | Утечка БД | Envelope encryption, отдельный KMS, least privilege, encrypted backups |
@@ -904,7 +943,7 @@ API Gateway не заменяет service auth; private network, mTLS (для MV
 
 | Вид данных | Политика |
 |---|---|
-| Пароли/OTP | Не получаем в предпочтительном SSO flow, не храним |
+| Пароли/OTP | Принимаются из формы UniBio только для текущего запроса авторизации/подтверждения; без сохранения, кеширования и журналирования |
 | Фото/кадры захвата | Только время операции, без штатного долговременного хранения; ограниченный staging TTL при необходимости |
 | Эталон | До окончания конкретной цели/согласия или смены версии; блокировка при отзыве |
 | Challenge / grant | Короткоживущие, например 30–60 с на тестовом стенде с учётом QR; не переносить в новую операцию |
@@ -1040,7 +1079,7 @@ flowchart TB
     I --> U[Approved university endpoints]
 ```
 
-Публичны только HTTPS reverse proxy и необходимый auth callback; остальные порты private. Networks: edge, application, biometric, data, messaging (с ограниченным членством). Biometric Engine в restricted network без общего интернет-доступа. Не монтируем docker socket, контейнеры non-root, read-only root FS где возможно, resource limits, отдельные credentials. Для mock профиль compose может работать без внешнего API. `core` профиль: frontend, 4 Java, Engine, PostgreSQL, Redis при необходимости, local test KMS. `batch` добавляет Kafka и worker; production требует полноценного KMS/PKI и согласованного provider.
+Публичен только HTTPS reverse proxy, включая endpoints входа и MFA; остальные порты private. Networks: edge, application, biometric, data, messaging (с ограниченным членством). Biometric Engine в restricted network без общего интернет-доступа. Не монтируем docker socket, контейнеры non-root, read-only root FS где возможно, resource limits, отдельные credentials. Для mock профиль compose может работать без внешнего API. `core` профиль: frontend, 4 Java, Engine, PostgreSQL, Redis при необходимости, local test KMS. `batch` добавляет Kafka и worker; production требует полноценного KMS/PKI и согласованного provider.
 
 | Ресурс | Минимальный стенд (ориентир) | Рекомендуемый хакатон-стенд |
 |---|---:|---:|
@@ -1186,7 +1225,7 @@ Parallel workstreams: frontend, Java Identity/Integration, Java Biometric/Attend
 
 - РТУ МИРЭА: [Pulse](https://pulse.mirea.ru/), [сервисы](https://pulse.mirea.ru/services) — предоставленные адреса, автоматизированный просмотр недоступен.
 - Официальный канал РТУ МИРЭА: [информация о QR-отметке](https://t.me/s/rtumirea_official?before=16984), [информация об обязательной MFA](https://t.me/s/rtumirea_official?before=20286).
-- Неофициальные клиенты: [pymirea](https://github.com/daftrent/pymirea), [заметки об изменениях](https://github.com/daftrent/pymirea/blob/main/CLAUDE.md), [go-mirea session](https://pkg.go.dev/github.com/silverhans/go-mirea/session), [go-mirea auth](https://pkg.go.dev/github.com/silverhans/go-mirea/auth). Наличие кода не равно разрешению на использование API.
+- Неофициальные клиенты: [pymirea](https://github.com/muskhnv/pymirea), [исходный код авторизации](https://github.com/muskhnv/pymirea/blob/main/pymirea/auth.py), [go-mirea session](https://pkg.go.dev/github.com/silverhans/go-mirea/session), [go-mirea auth](https://pkg.go.dev/github.com/silverhans/go-mirea/auth). Наличие кода не равно разрешению на использование API.
 - 152-ФЗ (редакция от 26.07.2026 в доступном источнике): [ст. 11](https://www.consultant.ru/document/Cons_doc_LAW_61801/7336c78762a98b5f4f698b8c3800dca1111acc16/).
 - 572-ФЗ (редакция от 28.12.2024 в доступном источнике): [ст. 13](https://www.consultant.ru/document/cons_doc_LAW_436110/2515e702fc69ef591c95397631659d4a631bd844/), [ст. 15](https://www.consultant.ru/document/cons_doc_LAW_436110/b599780118c89e6e1fba4fb8a98aa3e77fb72fcc/), [ст. 16](https://www.consultant.ru/document/cons_doc_LAW_436110/cad9740390b6616a1bfed2d0034b67f9ab82d951/), [ст. 17](https://www.consultant.ru/document/cons_doc_LAW_436110/e11150961ddaaf4011b30acbb85f942292f8b7e2/). Проверка всех подзаконных требований и применимости исключений остаётся задачей правовой экспертизы.
 - [NIST SP 800-63B-4](https://pages.nist.gov/800-63-4/sp800-63b.html) — инженерные рекомендации по аутентификации/PAD, не нормативный акт РФ.
