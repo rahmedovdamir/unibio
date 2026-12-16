@@ -114,6 +114,7 @@ public class JdbcBiometricRepository implements BiometricRepository {
     }
 
     @Override public void clear(Profile profile, String state, String enrollmentState) {
+        cancelVerifications(profile.id());
         jdbc.update("UPDATE biometric.template_versions SET ciphertext = NULL, wrapped_dek = NULL, nonce = NULL, state = ? WHERE profile_id = ?",
                 state, profile.id());
         jdbc.update("UPDATE biometric.enrollments SET state = ?, challenge_hash = NULL WHERE profile_id = ? AND state IN ('PENDING_CONFIRMATION', 'ACTIVE')",
@@ -134,6 +135,7 @@ public class JdbcBiometricRepository implements BiometricRepository {
         String placeholders = String.join(",", Collections.nCopies(ids.size(), "?"));
         jdbc.update("UPDATE biometric.template_versions SET ciphertext = NULL, wrapped_dek = NULL, nonce = NULL, state = 'EXPIRED' WHERE profile_id IN (" + placeholders + ")", ids.toArray());
         jdbc.update("UPDATE biometric.enrollments SET state = 'EXPIRED', challenge_hash = NULL WHERE state IN ('PENDING_CONFIRMATION', 'ACTIVE') AND profile_id IN (" + placeholders + ")", ids.toArray());
+        jdbc.update("UPDATE biometric.verifications SET state = 'CANCELLED', challenge_hash = NULL, grant_hash = NULL WHERE state IN ('WAITING_CAPTURE', 'VERIFIED') AND profile_id IN (" + placeholders + ")", ids.toArray());
         jdbc.update("UPDATE biometric.profiles SET state = 'NOT_REGISTERED', active_version_id = NULL, pending_enrollment_id = NULL, pending_expires_at = NULL WHERE id IN (" + placeholders + ")", ids.toArray());
         jdbc.batchUpdate("INSERT INTO biometric.audit (id, subject_id, event, resource_id, created_at) VALUES (?, ?, ?, ?, ?)",
                 profiles.stream().map(profile -> new Object[]{UUID.randomUUID(), profile.subjectId(), "PROFILE_EXPIRED",
@@ -147,6 +149,10 @@ public class JdbcBiometricRepository implements BiometricRepository {
     }
 
     private record ProfileKey(UUID id, UUID subjectId) {}
+
+    private void cancelVerifications(UUID profileId) {
+        jdbc.update("UPDATE biometric.verifications SET state = 'CANCELLED', challenge_hash = NULL, grant_hash = NULL WHERE profile_id = ? AND state IN ('WAITING_CAPTURE', 'VERIFIED')", profileId);
+    }
 
     private void eraseTemplate(UUID id, String state) {
         jdbc.update("UPDATE biometric.template_versions SET ciphertext = NULL, wrapped_dek = NULL, nonce = NULL, state = ? WHERE id = ?", state, id);

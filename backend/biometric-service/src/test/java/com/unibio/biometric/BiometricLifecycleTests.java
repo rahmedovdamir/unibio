@@ -64,7 +64,7 @@ class BiometricLifecycleTests {
     @MockitoBean Clock clock;
 
     @BeforeEach void setup() {
-        for (String table : List.of("audit", "enrollments", "template_versions", "consents", "profiles")) jdbc.update("DELETE FROM biometric." + table);
+        for (String table : List.of("audit", "verifications", "enrollments", "template_versions", "consents", "profiles")) jdbc.update("DELETE FROM biometric." + table);
         reset(identity, photos, engine, clock);
         now.set(INITIAL);
         when(clock.instant()).thenAnswer(call -> now.get());

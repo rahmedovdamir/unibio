@@ -6,3 +6,5 @@ spring:
     driver-class-name: org.h2.Driver
 biometric:
   cleanup-enabled: false
+  internal:
+    enabled: false

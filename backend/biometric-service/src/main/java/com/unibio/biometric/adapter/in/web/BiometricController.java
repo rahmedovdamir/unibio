@@ -3,6 +3,7 @@ package com.unibio.biometric.adapter.in.web;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.unibio.biometric.application.BiometricLifecycleService;
 import com.unibio.biometric.application.ConsentDocument;
+import com.unibio.biometric.application.VerificationService;
 import com.unibio.biometric.domain.Actor;
 import com.unibio.biometric.domain.BiometricException;
 import com.unibio.biometric.domain.Consent;
@@ -32,6 +33,7 @@ import java.util.UUID;
 @RequiredArgsConstructor
 public class BiometricController {
     private final BiometricLifecycleService lifecycle;
+    private final VerificationService verifications;
     private final ConsentDocument document;
     private final ObjectMapper mapper;
 
@@ -75,6 +77,16 @@ public class BiometricController {
     @GetMapping("/enrollments/{id}")
     BiometricLifecycleService.EnrollmentView enrollment(@AuthenticationPrincipal Actor actor, @PathVariable UUID id) {
         return lifecycle.enrollment(actor, id);
+    }
+    @PostMapping("/verifications/{id}/capture")
+    VerificationService.View verify(@AuthenticationPrincipal Actor actor, @PathVariable UUID id,
+                                    HttpServletRequest request) throws IOException {
+        var body = body(request, CaptureRequest.class, 7 * 1024 * 1024);
+        return verifications.capture(actor, id, body.challenge(), body.frames());
+    }
+    @GetMapping("/verifications/{id}")
+    VerificationService.View verification(@AuthenticationPrincipal Actor actor, @PathVariable UUID id) {
+        return verifications.status(actor, id);
     }
     @PostMapping("/consents/{id}/revoke")
     @ResponseStatus(HttpStatus.NO_CONTENT)

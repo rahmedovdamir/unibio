@@ -24,6 +24,32 @@ ${project.basedir}/../shared/src/main/proto
 - `dispatch_assertion` и `qr_payload` не попадают в логи;
 - сервисная аутентификация передаётся отдельно от пользовательской.
 
+## Verification v1
+
+`com/unibio/verification/v1/verification_service.proto` — private `VerificationService`
+на `biometric-service:9094`, только caller `attendance-service`. HS256 service identity:
+`iss=unibio-internal`, `aud=biometric-service`, TTL до 60 с. Используется отдельный ключ
+`BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY`, не ключ dispatch assertion.
+
+- `CreateChallenge` принимает локальную session token UniBio, operation UUID, digest и deadline.
+  Biometric сам разрешает сессию через Identity; передавать произвольный user UUID нельзя.
+  Повтор той же операции/сессии/digest возвращает прежнюю транзакцию и исходный challenge,
+  пока она ожидает capture. Другие параметры не заменяют привязку.
+- Purpose фиксирован: `attendance.verification`, контур — MOCK. Challenge до 60 с,
+  grant после PAD/quality/1:1 — до 30 с, оба ограничены deadline и актуальным шаблоном.
+- `ConsumeGrant` снова проверяет session, согласие, версию, operation UUID/digest и opaque grant.
+  Потребление одноразовое, включая конкурентные вызовы. Ответ — подписанный dispatch assertion
+  для Integration, до 15 с, с `environment=mock`. Повтор не выдаёт assertion заново.
+- Digest в формате Integration: base64url без padding от SHA-256 UTF-8 строки
+  `operation_id + "\n" + subject_id + "\n" + qr_payload`. UUID в каноническом формате;
+  QR перед хешированием не нормализуется. Biometric получает только digest, не QR.
+- Secret session token нужен только для текущего RPC и не сохраняется в Biometric.
+  Protobuf messages с session/challenge/grant/assertion нельзя журналировать.
+
+Публичные capture/status доступны владельцу через Biometric REST. Публичных create/consume
+для внешних сервисов пока нет. Attendance orchestration реализуется следующим этапом;
+наличие RPC ещё не означает готовность полного сценария отметки.
+
 ## University Identity security contract
 
 - RPC доступны только caller с `sub=identity-service`; прежний `SubmitAttendance` по-прежнему разрешён только `sub=attendance-service`.

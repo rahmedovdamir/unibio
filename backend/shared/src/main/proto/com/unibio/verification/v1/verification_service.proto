@@ -1,0 +1,37 @@
+syntax = "proto3";
+package unibio.verification.v1;
+option java_package = "com.unibio.verification.grpc.contract";
+option java_multiple_files = true;
+option java_outer_classname = "VerificationServiceContract";
+
+// Приватная граница только для Attendance. Сессия повторно проверяется в Identity.
+// Секреты сессии, challenge, grant и assertion нельзя журналировать.
+service VerificationService {
+  rpc CreateChallenge(CreateChallengeRequest) returns (ChallengeResponse);
+  rpc ConsumeGrant(ConsumeGrantRequest) returns (ConsumeGrantResponse);
+}
+message CreateChallengeRequest {
+  string session_token = 1;
+  string operation_id = 2;
+  // Base64url SHA-256: operation UUID + LF + subject UUID + LF + точный qr_payload.
+  string operation_digest = 3;
+  int64 expires_at_unix = 4;
+}
+message ChallengeResponse {
+  string verification_id = 1;
+  string challenge = 2;
+  string state = 3;
+  int64 expires_at_unix = 4;
+  string source = 5;
+}
+message ConsumeGrantRequest {
+  string session_token = 1;
+  string verification_id = 2;
+  string grant_ref = 3;
+  string operation_id = 4;
+  string operation_digest = 5;
+}
+message ConsumeGrantResponse {
+  string dispatch_assertion = 1;
+  int64 expires_at_unix = 2;
+}

@@ -24,6 +24,10 @@ biometric:
   cleanup-enabled: true
   master-key: ${BIOMETRIC_MASTER_KEY:VLcJBt2WV1ghlD2/DLEb76SJ76Uy9CLkXfTMxUWKWR0=}
   challenge-key: ${BIOMETRIC_CHALLENGE_KEY:bG9jYWwtYmlvbWV0cmljLWNoYWxsZW5nZS1rZXktMzItYnl0ZXM=}
+  dispatch-key: ${DISPATCH_ASSERTION_SIGNING_KEY:bG9jYWwtZGlzcGF0Y2gtYXNzZXJ0aW9uLWtleS0zMi1ieXRlcw==}
+  internal:
+    port: ${BIOMETRIC_GRPC_PORT:9094}
+    signing-key: ${BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY:bG9jYWwtYmlvbWV0cmljLXNlcnZpY2UtaWRlbnRpdHkta2V5LTMyLWJ5dGVz}
   rpc:
     assertion-key: ${USER_ASSERTION_SIGNING_KEY:bG9jYWwtdXNlci1hc3NlcnRpb24ta2V5LTMyLWJ5dGVz}
     identity:

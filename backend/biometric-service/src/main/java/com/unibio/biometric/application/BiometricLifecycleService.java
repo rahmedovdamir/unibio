@@ -17,11 +17,11 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
 import java.time.Instant;
-import java.util.Arrays;
 import java.util.List;
 import java.util.UUID;
 
 import static com.unibio.biometric.domain.BiometricException.Code.*;
+import static com.unibio.biometric.application.CaptureVerifier.requireTemplate;
 
 @Service
 @RequiredArgsConstructor
@@ -31,6 +31,7 @@ public class BiometricLifecycleService {
     private final BiometricRepository repository;
     private final EnrollmentPhotoPort photos;
     private final BiometricEnginePort engine;
+    private final CaptureVerifier captures;
     private final TemplateCipher cipher;
     private final ChallengeTokens tokens;
     private final ConsentDocument document;
@@ -97,9 +98,7 @@ public class BiometricLifecycleService {
     public EnrollmentView capture(Actor actor, UUID enrollmentId, String challenge, List<byte[]> frames) {
         requireActor(actor);
         if (challenge == null || !challenge.matches("[A-Za-z0-9_-]{43}")) throw new BiometricException(CHALLENGE_INVALID);
-        if (frames == null || frames.isEmpty() || frames.size() > 5
-                || frames.stream().anyMatch(frame -> frame == null || frame.length == 0 || frame.length > 1024 * 1024)
-                || frames.stream().mapToLong(frame -> frame.length).sum() > 5L * 1024 * 1024) throw new BiometricException(INVALID_CAPTURE);
+        CaptureVerifier.requireFrames(frames);
         var profile = expire(repository.lockProfile(actor.subjectId()));
         var enrollment = repository.findEnrollment(profile.id(), enrollmentId).orElseThrow(() -> new BiometricException(NOT_FOUND));
         enrollment.requirePending(actor, tokens.hash(challenge), Instant.now(clock));
@@ -107,24 +106,7 @@ public class BiometricLifecycleService {
         if (!consent.id().equals(enrollment.consentId())) throw new BiometricException(NO_CONSENT);
         var template = repository.template(enrollment.versionId());
         if (!PENDING.equals(template.state()) || !enrollmentId.equals(profile.pendingEnrollmentId())) throw new BiometricException(CHALLENGE_CONSUMED);
-        var presentation = engine.evaluate(frames, challenge, template.padModelVersion());
-        if (!template.source().equals(presentation.source()) || !template.padModelVersion().equals(presentation.padModelVersion())) throw new BiometricException(MODEL_MISMATCH);
-        String failure = "PASS".equals(presentation.decision()) ? null : "PRESENTATION_" + presentation.decision();
-        if (failure == null) {
-            var probe = engine.extract(frames.getFirst(), template.modelVersion());
-            if (!probe.qualityPassed()) failure = "QUALITY_REJECTED";
-            else {
-                requireTemplate(probe, template.modelVersion(), template.source(), template.dimension());
-                float[] reference = cipher.decrypt(actor.subjectId(), template);
-                try {
-                    var comparison = engine.compare(reference, probe.embedding(), template.modelVersion(), template.source());
-                    if (!template.source().equals(comparison.source()) || !template.modelVersion().equals(comparison.modelVersion())
-                            || !Float.isFinite(comparison.similarity()) || comparison.similarity() < -1f || comparison.similarity() > 1f) throw new BiometricException(MODEL_MISMATCH);
-                    // Этот порог применим только к детерминированным synthetic fixtures.
-                    if (comparison.similarity() < 0.99999f) failure = "FACE_MISMATCH";
-                } finally { Arrays.fill(reference, 0); }
-            }
-        }
+        String failure = captures.verify(actor, template, challenge, frames);
         requireActor(actor);
         if (!consent.validAt(Instant.now(clock))) {
             repository.clear(profile, "REVOKED", "CANCELLED");
@@ -206,17 +188,6 @@ public class BiometricLifecycleService {
     private void requireActor(Actor actor) {
         if (!Instant.now(clock).isBefore(actor.authorizationExpiresAt())) throw new BiometricException(AUTH_REQUIRED);
         if (!"MOCK".equals(actor.source())) throw new BiometricException(IDENTITY_SOURCE_UNSUPPORTED);
-    }
-    private static void requireTemplate(BiometricEnginePort.Extracted template, String version, String source, int dimension) {
-        if (!template.qualityPassed()) throw new BiometricException(QUALITY_REJECTED);
-        if (!version.equals(template.modelVersion()) || !source.equals(template.source())
-                || template.embedding().length != dimension || dimension < 1 || dimension > 4096) throw new BiometricException(MODEL_MISMATCH);
-        double norm = 0;
-        for (float value : template.embedding()) {
-            if (!Float.isFinite(value)) throw new BiometricException(MODEL_MISMATCH);
-            norm += (double) value * value;
-        }
-        if (norm == 0) throw new BiometricException(MODEL_MISMATCH);
     }
     private EnrollmentView view(Enrollment enrollment, boolean includeChallenge, String code) {
         return new EnrollmentView(enrollment.id(), enrollment.state(), enrollment.expiresAt(), PENDING.equals(enrollment.state()) ? Math.max(0, 5 - enrollment.failures()) : 0,

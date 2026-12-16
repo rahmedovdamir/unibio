@@ -2,6 +2,7 @@ package com.unibio.biometric;
 
 import com.unibio.biometric.application.BiometricLifecycleService;
 import com.unibio.biometric.application.ConsentDocument;
+import com.unibio.biometric.application.VerificationService;
 import com.unibio.biometric.application.port.EnrollmentPhotoPort;
 import com.unibio.biometric.application.port.SessionIdentityPort;
 import com.unibio.biometric.domain.Actor;
@@ -30,6 +31,7 @@ class EngineEnrollmentContractTests {
         registry.add("biometric.rpc.engine.port", () -> System.getenv("ENGINE_TEST_PORT"));
     }
     @Autowired BiometricLifecycleService lifecycle;
+    @Autowired VerificationService verifications;
     @Autowired ConsentDocument document;
     @MockitoBean EnrollmentPhotoPort photos;
     @MockitoBean SessionIdentityPort identity;
@@ -45,6 +47,12 @@ class EngineEnrollmentContractTests {
                 Files.readAllBytes(directory.resolve("frame-1.png")), Files.readAllBytes(directory.resolve("frame-2.png"))));
         assertThat(capture.state()).isEqualTo("ACTIVE");
         assertThat(lifecycle.status(actor).activeVersionId()).isNotNull();
+        UUID operation = UUID.randomUUID();
+        var verification = verifications.create(actor, operation, "d".repeat(43), Instant.now().plusSeconds(60));
+        var verified = verifications.capture(actor, verification.id(), verification.challenge(), List.of(reference,
+                Files.readAllBytes(directory.resolve("frame-1.png")), Files.readAllBytes(directory.resolve("frame-2.png"))));
+        assertThat(verified.state()).isEqualTo("VERIFIED");
+        assertThat(verifications.consume(actor, verified.id(), verified.grantRef(), operation, "d".repeat(43)).assertion()).isNotBlank();
         lifecycle.delete(actor);
         assertThat(lifecycle.status(actor).state()).isEqualTo("NOT_REGISTERED");
     }

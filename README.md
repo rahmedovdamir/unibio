@@ -6,12 +6,12 @@
 
 - `backend/identity-service` — mock login/password + MFA через Integration, локальный пользователь, opaque-сессия, запись тестового согласия, `/auth/session`, `/me` и logout.
 - `backend/mirea-integration-service` — mock/Pulse attendance adapters, защищённый `SubmitAttendance`, а также mock-only University Identity login/MFA gRPC с попытками в БД.
-- `backend/biometric-service` — согласия и synthetic enrollment: зашифрованный кандидат, PAD/1:1 gate, привязка к сессии, отзыв/удаление.
+- `backend/biometric-service` — согласия, synthetic enrollment и verification: encrypted templates, PAD/1:1 gate, session binding, отзыв/удаление, одноразовые grants и private dispatch authorization.
 - `backend/biometric-engine` — Python gRPC Engine: OpenCV + YuNet + SFace на CPU, версионированные шаблоны, quality gate и отдельный synthetic-провайдер для тестов. PAD пока не подключён.
 - `backend/shared` — версионированные protobuf-контракты внутренних gRPC API.
 - `ARCHITECTURE.md` — целевая архитектура платформы.
 
-Реальный SSO/MFA/Pulse, источник фото СДО, production consent/PAD, verification grants, Attendance Service и frontend пока не реализованы. Реальные запросы к МИРЭА по умолчанию отключены.
+Реальный SSO/MFA/Pulse, источник фото СДО, production consent/PAD, renewal, Attendance Service, outbox/batch и frontend пока не реализованы. Реальные запросы к МИРЭА по умолчанию отключены.
 
 ## Локальная проверка
 

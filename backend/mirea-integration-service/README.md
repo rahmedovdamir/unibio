@@ -2,6 +2,8 @@
 
 Anti-Corruption Layer между UniBio и университетскими SSO/Pulse.
 
+Исследование публичного протокола и план подключения: [PULSE_AUTH.md](PULSE_AUTH.md).
+
 ## Реализовано
 
 - Hexagonal Architecture: `domain`, `application`, `adapter`, bootstrap-конфигурация.

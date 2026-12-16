@@ -28,6 +28,14 @@ UniBio session → Identity assertion → отдельное mock-согласи
   Revoke/delete под той же блокировкой очищают ciphertext, wrapped DEK и nonce.
 - Просроченные кандидаты и активные версии очищаются пакетами по 100 каждые 30 с;
   TTL проверяется также при обращении. Изменения и минимальный audit записываются атомарно.
+- Verification для Attendance: транзакция связана с владельцем, локальной сессией,
+  версией шаблона, согласием, operation UUID и точным digest операции.
+- Challenge действует до 60 с и не дольше переданного deadline/срока шаблона; до 5 отказов
+  capture, до 5 новых транзакций на профиль в минуту. PAD + quality + 1:1 проверяются сервером.
+- Успех выдаёт opaque grant до 30 с, ограниченный deadline. Только внутренний Attendance caller
+  может однократно потребить его и получить dispatch assertion до 15 с для Integration.
+  Перед потреблением заново проверяются Identity session, согласие и активная версия;
+  конкурентные consume сериализуются блокировкой профиля. Revoke/delete отменяют pending grants.
 - REST не возвращает embeddings, изображения или similarity. Capture JSON ограничен 7 MiB
   до разбора, кадр — 1 MiB, до 5 кадров, суммарно до 5 MiB. Документ согласия — до 64 KiB JSON.
 
@@ -42,7 +50,7 @@ PAD. Синтетическое согласие не разрешает имп�
 отклоняется. Для реального enrollment ещё нужны разрешённый СДО-источник, полноценное
 оформление согласия и PAD. Автоматического переключения на synthetic нет.
 
-Renewal, verification transactions/grants, Attendance orchestration, outbox/batch и
+Renewal, Attendance orchestration, outbox/batch и
 production KMS/mTLS пока не реализованы. Повторный enrollment активного профиля отклоняется;
 замена потребует отдельного подтверждённого renewal flow.
 
@@ -67,6 +75,7 @@ ENGINE_PROVIDER=synthetic docker compose --profile biometric up --build
 |---|---|
 | Biometric REST | `http://localhost:8083/api/v1/biometrics` |
 | Identity internal gRPC | `identity-service:9093`, без host port |
+| Verification internal gRPC | `biometric-service:9094`, без host port |
 | Engine gRPC | `biometric-engine:9092`, отдельная private network |
 
 Cookie `__Host-unibio` имеет Secure, HttpOnly, SameSite=Lax, Path=/; для браузерного стенда
@@ -86,6 +95,8 @@ Cookie `__Host-unibio` имеет Secure, HttpOnly, SameSite=Lax, Path=/; для
 | POST | `/enrollments` | Создать кандидата из server-side source, обязательный `Idempotency-Key` |
 | GET | `/enrollments/{id}` | Собственный статус; challenge повторно не раскрывается |
 | POST | `/enrollments/{id}/capture` | PAD + quality + compare; только текущий владелец и исходная сессия |
+| POST | `/verifications/{id}/capture` | PAD + quality + compare для транзакции Attendance |
+| GET | `/verifications/{id}` | Собственный статус; grant reference доступен только пока он действителен |
 | POST | `/consents/{id}/revoke` | Отзыв и немедленное блокирование/очистка шаблона |
 | DELETE | `/me` | HTTP 202; локальное удаление криптоматериала выполняется в транзакции |
 
@@ -111,6 +122,25 @@ HTTP 200 capture может вернуть отказ проверки с `code`
 PRESENTATION_INCONCLUSIVE. Успех регистрации определяется `state=ACTIVE`; нет клиентского
 флага `verified=true`. После пяти отказов state FAILED, кандидат очищен.
 
+## Verification для Attendance
+
+Создание доступно только по private `VerificationService.CreateChallenge`; caller передаёт
+локальную session token, operation UUID, digest и deadline. Biometric разрешает session через
+Identity и возвращает transaction ID и challenge. QR и embeddings в Attendance не передаются
+из Biometric; сам Biometric получает только digest. Детали — [shared contract](../shared/README.md#verification-v1).
+
+Capture имеет тот же JSON, что enrollment, но адрес `/verifications/{id}/capture`.
+`state=VERIFIED` означает прохождение проверки; `grantRef` не является подтверждением отметки.
+Attendance должен потребить его через private `ConsumeGrant` и отправить возвращённый assertion
+в Integration с неизменённой операцией/QR. Браузер не может сам вызвать consume или создать
+verification с выбранным user UUID. Полный Attendance flow пока не реализован.
+
+Повтор consume отклоняется даже для той же операции. Если ответ потерян, нельзя создавать
+новую внешнюю запись вслепую: orchestration должна сохранить intent и обработать неопределённость.
+После завершённого consume отзыв не отзывает уже выданный короткий assertion; это граница
+авторизации dispatch, а не механизм отмены внешней операции. Для последующих операций
+всегда нужен новый актуальный grant.
+
 Ошибки: `application/problem+json`, стабильный `code`, `Cache-Control: no-store`.
 IDOR — 404; нет согласия — 403; replay/source version conflict — 409; expiry — 410;
 непригодный эталон/источник — 422; limit — 429; недоступный upstream — 503.
@@ -133,7 +163,9 @@ encryption and AAD, cleanup, CSRF и ограничения тела запро�
 ```
 
 Этот межъязыковой тест вызывает настоящие Extract/EvaluatePresentation/Compare, активирует
-версию в тестовой БД и удаляет её. Никаких фотографий людей в тестах нет.
+версию в тестовой БД, проводит verification, потребляет grant и удаляет профиль.
+Никаких фотографий людей в тестах нет. Отдельно проверяются consume races, отзыв/смена версии,
+operation/session binding, deadlines и private gRPC service identity.
 
 Статус всех связанных сервисов также проверяется `clean verify` в Identity и Integration.
 Тесты H2 не заменяют PostgreSQL/Testcontainers; Docker build/run проверяется отдельно.
