@@ -6,6 +6,7 @@ services:
       POSTGRES_USER: unibio
       POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
       BIOMETRIC_DB_PASSWORD: ${BIOMETRIC_DB_PASSWORD:-biometric}
+      ATTENDANCE_DB_PASSWORD: ${ATTENDANCE_DB_PASSWORD:-attendance}
     ports:
       - "5432:5432"
     healthcheck:
@@ -22,9 +23,10 @@ services:
     environment:
       PGPASSWORD: ${DB_PASSWORD:-postgres}
       BIOMETRIC_DB_PASSWORD: ${BIOMETRIC_DB_PASSWORD:-biometric}
+      ATTENDANCE_DB_PASSWORD: ${ATTENDANCE_DB_PASSWORD:-attendance}
     volumes:
       - ./infrastructure/postgres/init:/init:ro
-    command: ["psql", "-v", "ON_ERROR_STOP=1", "-h", "postgres", "-U", "unibio", "-d", "integration", "-f", "/init/01-create-identity-database.sql", "-f", "/init/02-create-biometric-database.sql"]
+    command: ["psql", "-v", "ON_ERROR_STOP=1", "-h", "postgres", "-U", "unibio", "-d", "integration", "-f", "/init/01-create-identity-database.sql", "-f", "/init/02-create-biometric-database.sql", "-f", "/init/03-create-attendance-database.sql"]
     depends_on:
       postgres:
         condition: service_healthy
@@ -141,6 +143,36 @@ services:
         condition: service_started
       biometric-engine:
         condition: service_healthy
+
+  attendance-service:
+    profiles: ["biometric"]
+    build:
+      context: ./backend
+      dockerfile: attendance-service/Dockerfile
+    environment:
+      DB_URL: jdbc:postgresql://postgres:5432/attendance
+      DB_USERNAME: attendance
+      DB_PASSWORD: ${ATTENDANCE_DB_PASSWORD:-attendance}
+      IDENTITY_GRPC_HOST: identity-service
+      BIOMETRIC_GRPC_HOST: biometric-service
+      INTEGRATION_GRPC_HOST: mirea-integration-service
+      IDENTITY_RESOLUTION_SIGNING_KEY: ${IDENTITY_RESOLUTION_SIGNING_KEY:-bG9jYWwtaWRlbnRpdHktcmVzb2x1dGlvbi1rZXktMzItYnl0ZXM=}
+      USER_ASSERTION_SIGNING_KEY: ${USER_ASSERTION_SIGNING_KEY:-bG9jYWwtdXNlci1hc3NlcnRpb24ta2V5LTMyLWJ5dGVz}
+      BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY: ${BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtYmlvbWV0cmljLXNlcnZpY2UtaWRlbnRpdHkta2V5LTMyLWJ5dGVz}
+      SERVICE_IDENTITY_SIGNING_KEY: ${SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtc2VydmljZS1pZGVudGl0eS1rZXktMzItYnl0ZXM=}
+    ports: ["8084:8084"]
+    read_only: true
+    tmpfs: ["/tmp:size=32m"]
+    security_opt: ["no-new-privileges:true"]
+    depends_on:
+      postgres-init:
+        condition: service_completed_successfully
+      identity-service:
+        condition: service_started
+      biometric-service:
+        condition: service_started
+      mirea-integration-service:
+        condition: service_started
 
 networks:
   biometric:

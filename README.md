@@ -7,11 +7,12 @@
 - `backend/identity-service` — mock login/password + MFA через Integration, локальный пользователь, opaque-сессия, запись тестового согласия, `/auth/session`, `/me` и logout.
 - `backend/mirea-integration-service` — mock/Pulse attendance adapters, защищённый `SubmitAttendance`, а также mock-only University Identity login/MFA gRPC с попытками в БД.
 - `backend/biometric-service` — согласия, synthetic enrollment и verification: encrypted templates, PAD/1:1 gate, session binding, отзыв/удаление, одноразовые grants и private dispatch authorization.
+- `backend/attendance-service` — QR attempts, idempotency, private grant consumption, mock dispatch, CONFIRMED/REJECTED/UNKNOWN и восстановление после crash.
 - `backend/biometric-engine` — Python gRPC Engine: OpenCV + YuNet + SFace на CPU, версионированные шаблоны, quality gate и отдельный synthetic-провайдер для тестов. PAD пока не подключён.
 - `backend/shared` — версионированные protobuf-контракты внутренних gRPC API.
 - `ARCHITECTURE.md` — целевая архитектура платформы.
 
-Реальный SSO/MFA/Pulse, источник фото СДО, production consent/PAD, renewal, Attendance Service, outbox/batch и frontend пока не реализованы. Реальные запросы к МИРЭА по умолчанию отключены.
+Реальный SSO/MFA/Pulse, источник фото СДО, production consent/PAD, renewal, расписание, outbox/batch и frontend пока не реализованы. Реальные запросы к МИРЭА по умолчанию отключены.
 
 ## Локальная проверка
 
@@ -40,7 +41,10 @@ docker compose up --build
 | Integration internal gRPC | `localhost:9091` |
 | PostgreSQL | `localhost:5432` |
 
-Один PostgreSQL содержит отдельные БД `identity` и `integration`. `infrastructure/postgres/init/01-create-identity-database.sql` и одноразовый `postgres-init` идемпотентно создают `identity`, в том числе для уже существующего volume. Удалять volume или выполнять `docker compose down -v` не требуется.
+Один PostgreSQL содержит отдельные БД `identity`, `integration`, `biometric`, `attendance`.
+Скрипты `infrastructure/postgres/init` и одноразовый `postgres-init` создают недостающие БД,
+в том числе для существующего volume. Biometric и Attendance используют отдельные роли.
+Удалять volume или выполнять `docker compose down -v` не требуется.
 
 Mock login (через REST, все POST требуют CSRF):
 
@@ -57,8 +61,11 @@ Mock login (через REST, все POST требуют CSRF):
 Cookie имеет `Secure`, поэтому для стенда за reverse proxy нужен HTTPS. Не отключайте флаги cookie ради локального запуска и не переносите токен в `localStorage`.
 
 Engine устанавливается и запускается отдельно: [инструкция](backend/biometric-engine/README.md).
-Профиль Compose `biometric` добавляет Biometric Service, его БД и Engine в закрытой сети; GPU не требуется.
+Профиль Compose `biometric` добавляет Biometric Service, Attendance (`8084`) и Engine; GPU не требуется.
 Для полного synthetic enrollment: `ENGINE_PROVIDER=synthetic docker compose --profile biometric up --build`.
+Сценарий QR → verification → mock confirmed: [Attendance README](backend/attendance-service/README.md).
+Сквозной HTTP/gRPC-тест на H2 без Docker: `python3 tools/mock_e2e.py` после `./mvnw verify`
+во всех четырёх Java-сервисах и установки Engine.
 
 Подробности:
 

@@ -8,7 +8,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 
@@ -26,7 +26,8 @@ class SecurityConfiguration {
                 .authorizeHttpRequests(config -> config
                         .requestMatchers("/actuator/health", "/api/v1/biometrics/consent-document").permitAll()
                         .requestMatchers("/api/v1/biometrics/**").authenticated().anyRequest().denyAll())
-                .addFilterBefore(new SessionAuthenticationFilter(identity, problems), UsernamePasswordAuthenticationFilter.class)
+                // Разрешение cookie на каждом запросе не должно считаться новым входом в SessionManagementFilter.
+                .addFilterBefore(new SessionAuthenticationFilter(identity, problems), AuthorizationFilter.class)
                 .exceptionHandling(config -> config
                         .authenticationEntryPoint((request, response, error) -> problems.write(response, HttpStatus.UNAUTHORIZED, "AUTH_REQUIRED"))
                         .accessDeniedHandler((request, response, error) -> problems.write(response, HttpStatus.FORBIDDEN, "FORBIDDEN")));

@@ -50,7 +50,7 @@ PAD. Синтетическое согласие не разрешает имп�
 отклоняется. Для реального enrollment ещё нужны разрешённый СДО-источник, полноценное
 оформление согласия и PAD. Автоматического переключения на synthetic нет.
 
-Renewal, Attendance orchestration, outbox/batch и
+Renewal, outbox/batch и
 production KMS/mTLS пока не реализованы. Повторный enrollment активного профиля отклоняется;
 замена потребует отдельного подтверждённого renewal flow.
 
@@ -133,7 +133,7 @@ Capture имеет тот же JSON, что enrollment, но адрес `/verifi
 `state=VERIFIED` означает прохождение проверки; `grantRef` не является подтверждением отметки.
 Attendance должен потребить его через private `ConsumeGrant` и отправить возвращённый assertion
 в Integration с неизменённой операцией/QR. Браузер не может сам вызвать consume или создать
-verification с выбранным user UUID. Полный Attendance flow пока не реализован.
+verification с выбранным user UUID. Сквозной mock-flow реализован в [Attendance](../attendance-service/README.md).
 
 Повтор consume отклоняется даже для той же операции. Если ответ потерян, нельзя создавать
 новую внешнюю запись вслепую: orchestration должна сохранить intent и обработать неопределённость.

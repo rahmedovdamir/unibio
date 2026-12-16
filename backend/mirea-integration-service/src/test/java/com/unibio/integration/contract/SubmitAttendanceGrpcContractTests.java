@@ -87,7 +87,7 @@ class SubmitAttendanceGrpcContractTests {
         properties = securityProperties();
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         UniversityIntegrationGrpcController controller = new UniversityIntegrationGrpcController(
-                submitAttendance, new DispatchAssertionVerifier(properties, clock));
+                submitAttendance, new DispatchAssertionVerifier(properties, clock), qr -> "a".repeat(64));
         ServiceIdentityInterceptor identityInterceptor = new ServiceIdentityInterceptor(
                 new ServiceIdentityVerifier(properties, clock));
 
@@ -126,6 +126,16 @@ class SubmitAttendanceGrpcContractTests {
         assertThat(command.getValue().operationId()).isEqualTo(OPERATION_ID);
         assertThat(command.getValue().userId()).isEqualTo(USER_ID);
         assertThat(command.getValue().qrPayload()).isEqualTo(QR_PAYLOAD);
+    }
+
+    @Test
+    void qrValidationIsReadOnlyAndRequiresAttendanceIdentity() {
+        var request = com.unibio.integration.grpc.contract.ValidateAttendanceQrRequest.newBuilder().setQrPayload(QR_PAYLOAD).build();
+        assertThat(authenticatedClient().validateAttendanceQr(request).getQrFingerprint()).isEqualTo("a".repeat(64));
+        assertThatThrownBy(() -> UniversityIntegrationServiceGrpc.newBlockingStub(channel).validateAttendanceQr(request))
+                .isInstanceOfSatisfying(StatusRuntimeException.class, exception ->
+                        assertThat(exception.getStatus().getCode()).isEqualTo(Status.Code.UNAUTHENTICATED));
+        verifyNoInteractions(submitAttendance);
     }
 
     @ParameterizedTest

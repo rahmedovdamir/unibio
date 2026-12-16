@@ -1,6 +1,8 @@
 package com.unibio.identity.adapter.in.grpc;
 
 import io.grpc.Metadata;
+import io.grpc.Context;
+import io.grpc.Contexts;
 import io.grpc.ServerCall;
 import io.grpc.ServerCallHandler;
 import io.grpc.ServerInterceptor;
@@ -12,6 +14,7 @@ import org.springframework.stereotype.Component;
 @Component
 @RequiredArgsConstructor
 public class SessionServiceIdentityInterceptor implements ServerInterceptor {
+    static final Context.Key<String> CALLER = Context.key("session-caller");
     private static final Metadata.Key<String> AUTHORIZATION = Metadata.Key.of("authorization", Metadata.ASCII_STRING_MARSHALLER);
     private final SessionAssertionTokens tokens;
 
@@ -29,10 +32,10 @@ public class SessionServiceIdentityInterceptor implements ServerInterceptor {
             call.close(Status.UNAUTHENTICATED.withDescription("Service identity is invalid"), new Metadata());
             return new ServerCall.Listener<>() {};
         }
-        if (!"biometric-service".equals(subject)) {
+        if (!"biometric-service".equals(subject) && !"attendance-service".equals(subject)) {
             call.close(Status.PERMISSION_DENIED.withDescription("Service is not authorized"), new Metadata());
             return new ServerCall.Listener<>() {};
         }
-        return next.startCall(call, headers);
+        return Contexts.interceptCall(Context.current().withValue(CALLER, subject), call, headers, next);
     }
 }

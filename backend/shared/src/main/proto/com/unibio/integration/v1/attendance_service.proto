@@ -11,7 +11,11 @@ option java_outer_classname = "AttendanceServiceContract";
 // Internal API. Browser clients must not call this service directly.
 service UniversityIntegrationService {
   rpc SubmitAttendance(SubmitAttendanceRequest) returns (SubmitAttendanceResponse);
+  rpc ValidateAttendanceQr(ValidateAttendanceQrRequest) returns (ValidateAttendanceQrResponse);
 }
+
+message ValidateAttendanceQrRequest { string qr_payload = 1; }
+message ValidateAttendanceQrResponse { string qr_fingerprint = 1; }
 
 message SubmitAttendanceRequest {
   string operation_id = 1;

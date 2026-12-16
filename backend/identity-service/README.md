@@ -91,9 +91,9 @@ mock login требует подтверждения тестового доку
 ## Private session resolution
 
 `SessionService.ResolveSession` слушает internal порт 9093 (без host port в Compose).
-Caller — только biometric-service, JWT issuer unibio-internal, audience identity-service,
+Callers — biometric-service и attendance-service, JWT issuer unibio-internal, audience identity-service,
 TTL ≤ 60 с. Ответ подписан отдельным USER_ASSERTION_SIGNING_KEY и предназначен только
-biometric-service, TTL ≤ 30 с; session binding меняется при rotation. Не выдаёт новую
+вызывающему сервису (audience из проверенной service identity), TTL ≤ 30 с; session binding меняется при rotation. Не выдаёт новую
 локальную сессию и не принимает user ID из запроса. Проверяется существующий ResolveSessionUseCase,
 поэтому revoked/expired sessions не разрешают последующие Biometric HTTP-запросы.
 Для локального стенда plaintext и HMAC; mTLS/управляемые ключи остаются следующим этапом.

@@ -73,10 +73,21 @@ class SessionGrpcContractTests extends AbstractIdentityComponentTest {
     @Test void rejectsMissingWrongCallerAudienceAndExcessiveLifetime() {
         var request = ResolveSessionRequest.newBuilder().setSessionToken("s".repeat(43)).build();
         rejected(Status.Code.UNAUTHENTICATED, () -> SessionServiceGrpc.newBlockingStub(channel).resolveSession(request));
-        rejected(Status.Code.PERMISSION_DENIED, () -> client("attendance-service", "identity-service", 60).resolveSession(request));
+        rejected(Status.Code.PERMISSION_DENIED, () -> client("other-service", "identity-service", 60).resolveSession(request));
         rejected(Status.Code.UNAUTHENTICATED, () -> client("biometric-service", "integration-service", 60).resolveSession(request));
         rejected(Status.Code.UNAUTHENTICATED, () -> client("biometric-service", "identity-service", 120).resolveSession(request));
         rejected(Status.Code.UNAUTHENTICATED, () -> client("biometric-service", "identity-service", -1).resolveSession(request));
+    }
+
+    @Test void attendanceReceivesItsOwnAudienceRatherThanBiometricAssertion() throws Exception {
+        var session = login.establish(new VerifiedIdentity("mock.issuer", "subject", "profile", IdentitySource.MOCK),
+                new VerifiedProfile("Student", IdentitySource.MOCK));
+        var response = client("attendance-service", "identity-service", 60).resolveSession(
+                ResolveSessionRequest.newBuilder().setSessionToken(session.sessionToken()).build());
+        var assertion = SignedJWT.parse(response.getIdentityAssertion());
+        assertThat(assertion.verify(new MACVerifier("local-user-assertion-key-32-bytes".getBytes(StandardCharsets.UTF_8)))).isTrue();
+        assertThat(assertion.getJWTClaimsSet().getAudience()).containsExactly("attendance-service");
+        assertThat(assertion.getJWTClaimsSet().getSubject()).isEqualTo(session.userId().toString());
     }
 
     private SessionServiceGrpc.SessionServiceBlockingStub client(String subject, String audience, int ttl) {

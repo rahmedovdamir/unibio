@@ -2,6 +2,7 @@ package com.unibio.integration.adapter.out.upstream.pulse;
 
 import com.unibio.integration.domain.exception.InvalidQrCodeException;
 import com.unibio.integration.domain.model.AttendanceQrToken;
+import com.unibio.integration.application.port.out.AttendanceQrParserPort;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
@@ -14,7 +15,7 @@ import java.util.Locale;
 
 @Component
 @RequiredArgsConstructor
-public class PulseQrParser {
+public class PulseQrParser implements AttendanceQrParserPort {
 
     private final PulseProperties properties;
 

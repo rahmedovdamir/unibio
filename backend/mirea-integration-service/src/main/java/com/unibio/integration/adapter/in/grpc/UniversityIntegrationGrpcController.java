@@ -4,6 +4,10 @@ import com.unibio.integration.adapter.in.grpc.security.DispatchAssertionVerifier
 import com.unibio.integration.adapter.in.grpc.security.HmacJwtVerifier.TokenValidationException;
 import com.unibio.integration.application.port.in.SubmitAttendanceCommand;
 import com.unibio.integration.application.port.in.SubmitAttendanceUseCase;
+import com.unibio.integration.application.port.in.ValidateAttendanceQrUseCase;
+import com.unibio.integration.domain.exception.InvalidQrCodeException;
+import com.unibio.integration.grpc.contract.ValidateAttendanceQrRequest;
+import com.unibio.integration.grpc.contract.ValidateAttendanceQrResponse;
 import com.unibio.integration.grpc.contract.SubmitAttendanceRequest;
 import com.unibio.integration.grpc.contract.SubmitAttendanceResponse;
 import com.unibio.integration.grpc.contract.UniversityIntegrationServiceGrpc;
@@ -21,6 +25,20 @@ public class UniversityIntegrationGrpcController
 
     private final SubmitAttendanceUseCase submitAttendance;
     private final DispatchAssertionVerifier dispatchAssertions;
+    private final ValidateAttendanceQrUseCase qrValidation;
+
+    @Override public void validateAttendanceQr(ValidateAttendanceQrRequest request,
+                                               StreamObserver<ValidateAttendanceQrResponse> observer) {
+        try {
+            observer.onNext(ValidateAttendanceQrResponse.newBuilder()
+                    .setQrFingerprint(qrValidation.fingerprint(request.getQrPayload())).build());
+            observer.onCompleted();
+        } catch (InvalidQrCodeException exception) {
+            observer.onError(Status.INVALID_ARGUMENT.withDescription("INVALID_QR_FORMAT").asRuntimeException());
+        } catch (RuntimeException exception) {
+            observer.onError(Status.INTERNAL.withDescription("QR_VALIDATION_UNAVAILABLE").asRuntimeException());
+        }
+    }
 
     @Override
     public void submitAttendance(

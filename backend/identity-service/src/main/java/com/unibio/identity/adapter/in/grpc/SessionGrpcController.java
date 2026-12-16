@@ -23,7 +23,8 @@ public class SessionGrpcController extends SessionServiceGrpc.SessionServiceImpl
                 observer.onError(Status.UNAUTHENTICATED.withDescription("Local session is invalid").asRuntimeException());
                 return;
             }
-            observer.onNext(ResolveSessionResponse.newBuilder().setIdentityAssertion(tokens.issue(actor)).build());
+            observer.onNext(ResolveSessionResponse.newBuilder()
+                    .setIdentityAssertion(tokens.issue(actor, SessionServiceIdentityInterceptor.CALLER.get())).build());
             observer.onCompleted();
         } catch (Exception exception) {
             observer.onError(Status.INTERNAL.withDescription("Session could not be resolved").asRuntimeException());

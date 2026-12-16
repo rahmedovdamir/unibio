@@ -47,8 +47,20 @@ ${project.basedir}/../shared/src/main/proto
   Protobuf messages с session/challenge/grant/assertion нельзя журналировать.
 
 Публичные capture/status доступны владельцу через Biometric REST. Публичных create/consume
-для внешних сервисов пока нет. Attendance orchestration реализуется следующим этапом;
-наличие RPC ещё не означает готовность полного сценария отметки.
+для внешних сервисов пока нет. Внутреннюю оркестрацию выполняет Attendance Service.
+
+## Attendance orchestration
+
+- Identity `ResolveSession` разрешён Biometric и Attendance; assertion audience совпадает
+  с проверенным caller, не выбирается браузером. Срок и session binding проверяет получатель.
+- Integration `ValidateAttendanceQr` доступен только Attendance и повторно использует
+  Pulse QR parser. Возвращает SHA-256 fingerprint канонического UUID-токена, а не QR/URL;
+  внешних запросов и отметки не выполняет. `SubmitAttendance` по-прежнему требует отдельный
+  dispatch assertion с точным operation digest и environment.
+- REST confirm требует `grant_ref` и точный исходный `qr_payload`; это позволяет хранить
+  только digest в Attendance. Изменённый QR конфликтует с операцией даже после завершения.
+- Перед consume сохраняется AUTHORIZING, перед отправкой — DISPATCHING. Потеря consume
+  до dispatch отменяет попытку; потеря ответа dispatch даёт UNKNOWN. Повторных отправок нет.
 
 ## University Identity security contract
 

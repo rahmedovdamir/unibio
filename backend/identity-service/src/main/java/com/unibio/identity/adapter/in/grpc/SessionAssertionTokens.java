@@ -56,12 +56,12 @@ public class SessionAssertionTokens {
         return subject;
     }
 
-    public String issue(AuthenticatedUser actor) {
+    public String issue(AuthenticatedUser actor, String audience) {
         Instant now = Instant.now(clock);
         Instant expires = actor.session().expiresAt().isBefore(now.plusSeconds(30))
                 ? actor.session().expiresAt() : now.plusSeconds(30);
         var claims = JwtClaimsSet.builder().issuer("unibio-identity").subject(actor.user().id().toString())
-                .audience(List.of("biometric-service")).issuedAt(now).expiresAt(expires)
+                .audience(List.of(audience)).issuedAt(now).expiresAt(expires)
                 .claim("session_binding", actor.session().tokenHash())
                 .claim("session_exp", actor.session().expiresAt().getEpochSecond())
                 .claim("university_issuer", actor.externalAccount().issuer())

@@ -40,7 +40,8 @@ public class ServiceIdentityInterceptor implements ServerInterceptor {
             Metadata headers,
             ServerCallHandler<ReqT, RespT> next) {
         String method = call.getMethodDescriptor().getFullMethodName();
-        boolean attendanceMethod = SUBMIT_ATTENDANCE_METHOD.equals(method);
+        boolean attendanceMethod = SUBMIT_ATTENDANCE_METHOD.equals(method)
+                || UniversityIntegrationServiceGrpc.getValidateAttendanceQrMethod().getFullMethodName().equals(method);
         boolean identityMethod = UNIVERSITY_IDENTITY_METHODS.contains(method);
         boolean photoMethod = EnrollmentPhotoServiceGrpc.getGetEnrollmentPhotoMethod().getFullMethodName().equals(method);
         if (!attendanceMethod && !identityMethod && !photoMethod) {
