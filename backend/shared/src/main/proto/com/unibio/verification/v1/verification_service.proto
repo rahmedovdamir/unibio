@@ -9,6 +9,8 @@ option java_outer_classname = "VerificationServiceContract";
 service VerificationService {
   rpc CreateChallenge(CreateChallengeRequest) returns (ChallengeResponse);
   rpc ConsumeGrant(ConsumeGrantRequest) returns (ConsumeGrantResponse);
+  // Только Integration, после durable claim операции. Не повторять при неопределённом исходе.
+  rpc AuthorizeDispatch(AuthorizeDispatchRequest) returns (AuthorizeDispatchResponse);
 }
 message CreateChallengeRequest {
   string session_token = 1;
@@ -35,3 +37,15 @@ message ConsumeGrantResponse {
   string dispatch_assertion = 1;
   int64 expires_at_unix = 2;
 }
+
+message AuthorizeDispatchRequest {
+  string verification_id = 1;
+  string subject_id = 2;
+  string operation_id = 3;
+  string operation_digest = 4;
+  string session_binding = 5;
+  string template_version_id = 6;
+  string consent_id = 7;
+  string environment = 8;
+}
+message AuthorizeDispatchResponse { bool authorized = 1; }

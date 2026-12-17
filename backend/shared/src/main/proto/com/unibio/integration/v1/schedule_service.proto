@@ -1,0 +1,30 @@
+syntax = "proto3";
+
+package unibio.integration.v1;
+
+option java_package = "com.unibio.integration.grpc.contract";
+option java_multiple_files = true;
+option java_outer_classname = "ScheduleServiceContract";
+
+// Accepted only from Attendance after it resolves the owner's local session.
+service UniversityScheduleService {
+  rpc GetSchedule(GetScheduleRequest) returns (GetScheduleResponse);
+}
+
+message GetScheduleRequest {
+  string user_id = 1;
+  string from_date = 2;
+  string to_date = 3;
+}
+
+message GetScheduleResponse {
+  string source = 1;
+  repeated ScheduleLesson lessons = 2;
+}
+
+message ScheduleLesson {
+  string lesson_id = 1;
+  string starts_at = 2;
+  string ends_at = 3;
+  string title = 4;
+}

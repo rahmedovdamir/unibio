@@ -6,7 +6,7 @@
 
 - `com/unibio/integration/v1/attendance_service.proto` — внутренний `UniversityIntegrationService`.
 - `com/unibio/integration/v1/attendance.proto` — статусы, источники и результат отметки.
-- `com/unibio/integration/v1/university_identity_service.proto` — mock-only `UniversityIdentityService`: `LoginWithCredentials`, `CompleteMfa`; legacy `StartLogin`, `CompleteLogin`, `GetVerifiedProfile` сохранены.
+- `com/unibio/integration/v1/university_identity_service.proto` — mock-only `UniversityIdentityService`: `LoginWithCredentials`, `CompleteMfa`, `BindExternalSession`; legacy `StartLogin`, `CompleteLogin`, `GetVerifiedProfile` сохранены.
 
 Java-сервисы самостоятельно генерируют stubs через `protobuf-maven-plugin`. Путь к исходникам:
 
@@ -25,6 +25,14 @@ ${project.basedir}/../shared/src/main/proto
 - сервисная аутентификация передаётся отдельно от пользовательской.
 
 ## Verification v1
+
+`ConsumeGrant` возвращает намерение, `AuthorizeDispatch` — окончательное подтверждение.
+Второй RPC только для Integration, service audience `biometric-dispatch` и purpose
+`attendance.finalize`, отдельный ключ. Приглашение содержит точный tuple операции
+и 15-секундный срок. Биометрический commit сериализован с revoke/delete/renewal.
+`CheckDispatchSession` в Identity доступен только Biometric и возвращает bool по
+соответствию UUID/актуальной session binding; не принимает и не возвращает cookie.
+
 
 `com/unibio/verification/v1/verification_service.proto` — private `VerificationService`
 на `biometric-service:9094`, только caller `attendance-service`. HS256 service identity:
@@ -68,6 +76,14 @@ ${project.basedir}/../shared/src/main/proto
 - Service identity использует тот же отдельный internal JWT contract с `iss`, `aud`, `sub`, `iat`, `exp` и gRPC metadata `authorization`.
 - `LoginWithCredentials` принимает server-generated `attempt_reference`, SHA-256 browser binding, login и password. Возвращает `CHALLENGE_REQUIRED` либо проверенную идентичность `AUTHENTICATED`.
 - `CompleteMfa` принимает ту же ссылку/привязку и OTP; Integration проверяет TTL, лимит попыток и одноразовость в БД. Секреты существуют только в текущем RPC; сообщения protobuf с credentials нельзя журналировать.
+- Для обоих credential RPC требуется `supports_session_binding=true`. Поле `pending_reference`
+  остаётся между сервисами; `verified_mock_mfa` допустим только после успешного mock MFA.
+  `BindExternalSession` принимает хеши attempt/browser, issuer + subject + source,
+  UUID, поколение и pending reference. Вызывает только Identity. Возвращает стабильную
+  квитанцию того же bind до дедлайна операции, если версия ещё актуальна. Без неё
+  новая сессия через credential login не выдаётся.
+- Источник `PULSE` зарезервирован, не принимается mock-обработчиками. Внешняя схема
+  `pulse_profile.proto` хранится только в Integration; внутренние клиенты её не генерируют.
 - `REQUIRED_ACTION`, `FAILED`, `UNSPECIFIED` и неизвестные статусы не выдаются за успешный вход. Реальный адаптер пока отсутствует.
 - Следующие redirect RPC — legacy; публичные REST start/callback отключены.
 - `StartLogin` принимает server-generated `state` и фиксированный `redirect_uri`; Integration проверяет allowlist callback URI.
@@ -79,7 +95,7 @@ ${project.basedir}/../shared/src/main/proto
 ## SubmitAttendance security contract
 
 - Attendance передаёт service identity в gRPC metadata `authorization: Bearer <JWT>`. Токен HS256 содержит `iss=unibio-internal`, `aud=mirea-integration-service`, `sub=attendance-service`, `iat` и `exp`; максимальное время жизни по умолчанию — 5 минут.
-- `dispatch_assertion` — отдельный JWT HS256 от Biometric Service с `iss=biometric-service`, `aud=mirea-integration-service`, обязательными `sub`, `jti`, `iat`, `exp`, `purpose=attendance.dispatch`, `operation_id`, `operation_digest` и `environment`. Максимальное время жизни по умолчанию — 60 секунд.
+- `dispatch_assertion` — отдельный JWT HS256 от Biometric Service с `iss=biometric-service`, `aud=mirea-integration-service`, обязательными `sub`, `jti`, `iat`, `exp`, `purpose=attendance.dispatch.intent`, `operation_id`, `operation_digest` и `environment`. Максимальное время жизни по умолчанию — 60 секунд.
 - `sub` и `operation_id` assertion должны совпадать со строковыми UUID `user_id` и `operation_id` запроса.
 - `operation_digest` — Base64URL без padding от `SHA-256(operation_id + "\\n" + user_id + "\\n" + qr_payload)`, где идентификаторы находятся в канонической форме UUID, а `qr_payload` используется без изменений в UTF-8.
 - `environment` должен точно совпадать с режимом Integration: `mock` или `pulse`. Отсутствие/несовпадение отклоняется до вызова use case.
@@ -109,7 +125,7 @@ TTL ≤ 60 с; deadline ≤ 30 с. Лимиты и подробности: `../b
   subject UUID, binding локальной сессии, её expiry и проверенный university subject/source.
   Ключ assertion отдельный; исходный session token и assertion не возвращаются браузеру.
 - `integration/v1/enrollment_photo_service.proto`: только biometric-service, после проверки
-  consent/ownership. Integration проверяет issuer/external subject mock-аккаунта и возвращает
+  consent/ownership. Integration проверяет issuer/external subject, UUID и текущий mock bind, возвращает
   source MOCK. Изображение не является настоящим фото СДО; другие источники ещё не реализованы.
 - Оба RPC имеют deadlines и service identity; ни один публичный API не принимает source photo
   или verified subject от клиента. User identity не заменяет service identity.

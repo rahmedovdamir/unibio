@@ -1,0 +1,585 @@
+{
+  "openapi": "3.1.0",
+  "info": {
+    "title": "UniBio Identity",
+    "version": "1.0.0",
+    "description": "Только синтетические данные. Сначала GET /auth/session. Каждый POST требует XSRF-TOKEN и совпадающий X-XSRF-TOKEN. Нельзя вводить реальные университетские пароли и коды."
+  },
+  "servers": [
+    {
+      "url": "/api/v1"
+    }
+  ],
+  "paths": {
+    "/auth/session": {
+      "get": {
+        "summary": "Состояние локального входа и CSRF cookie",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Session"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Отказ без сессии. Возможны 400, 401, 403, 409, 410 или 503.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/account-consent": {
+      "get": {
+        "summary": "Тестовый документ согласия на вход",
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AccountConsent"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Отказ без сессии. Возможны 400, 401, 403, 409, 410 или 503.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/mirea/login": {
+      "post": {
+        "summary": "Начать синтетический вход",
+        "security": [
+          {
+            "XsrfCookie": [],
+            "XsrfHeader": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Отказ без сессии. Возможны 400, 401, 403, 409, 410 или 503.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LoginRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/mirea/mfa": {
+      "post": {
+        "summary": "Подтвердить текущий challenge",
+        "security": [
+          {
+            "XsrfCookie": [],
+            "XsrfHeader": [],
+            "LoginBrowser": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Отказ без сессии. Возможны 400, 401, 403, 409, 410 или 503.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MfaRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/mirea/resume": {
+      "post": {
+        "summary": "Повторить только bind после потери ответа, без OTP",
+        "security": [
+          {
+            "XsrfCookie": [],
+            "XsrfHeader": [],
+            "LoginBrowser": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LoginResult"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Отказ без сессии. Возможны 400, 401, 403, 409, 410 или 503.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ResumeRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/account-consent/revoke": {
+      "post": {
+        "summary": "Отозвать согласие на данные аккаунта и завершить локальные сессии",
+        "security": [
+          {
+            "XsrfCookie": [],
+            "XsrfHeader": [],
+            "Session": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Сессия отозвана."
+          },
+          "default": {
+            "description": "Отказ без сессии. Возможны 400, 401, 403, 409, 410 или 503.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/auth/logout": {
+      "post": {
+        "summary": "Отозвать только текущую локальную сессию",
+        "security": [
+          {
+            "XsrfCookie": [],
+            "XsrfHeader": [],
+            "Session": []
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Сессия отозвана."
+          },
+          "default": {
+            "description": "Отказ без сессии. Возможны 400, 401, 403, 409, 410 или 503.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/me": {
+      "get": {
+        "summary": "Профиль текущего пользователя",
+        "security": [
+          {
+            "Session": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Me"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Отказ без сессии. Возможны 400, 401, 403, 409, 410 или 503.",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "Session": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-unibio"
+      },
+      "LoginBrowser": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "__Host-unibio-login"
+      },
+      "XsrfCookie": {
+        "type": "apiKey",
+        "in": "cookie",
+        "name": "XSRF-TOKEN"
+      },
+      "XsrfHeader": {
+        "type": "apiKey",
+        "in": "header",
+        "name": "X-XSRF-TOKEN"
+      }
+    },
+    "schemas": {
+      "LoginRequest": {
+        "type": "object",
+        "required": [
+          "login",
+          "password",
+          "consentAccepted",
+          "consentVersion",
+          "consentHash"
+        ],
+        "properties": {
+          "login": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 200
+          },
+          "password": {
+            "type": "string",
+            "writeOnly": true,
+            "minLength": 1,
+            "maxLength": 1024
+          },
+          "consentAccepted": {
+            "const": true
+          },
+          "consentVersion": {
+            "type": "string"
+          },
+          "consentHash": {
+            "type": "string"
+          }
+        }
+      },
+      "MfaRequest": {
+        "type": "object",
+        "required": [
+          "challengeReference",
+          "code"
+        ],
+        "properties": {
+          "challengeReference": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          },
+          "code": {
+            "type": "string",
+            "writeOnly": true,
+            "pattern": "^[0-9]{6}$"
+          }
+        }
+      },
+      "ResumeRequest": {
+        "type": "object",
+        "required": [
+          "challengeReference"
+        ],
+        "properties": {
+          "challengeReference": {
+            "type": "string",
+            "pattern": "^[A-Za-z0-9_-]{43}$"
+          }
+        }
+      },
+      "LoginResult": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "status",
+              "challengeReference",
+              "expiresAt"
+            ],
+            "properties": {
+              "status": {
+                "const": "CHALLENGE_REQUIRED"
+              },
+              "challengeReference": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9_-]{43}$"
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "status",
+              "challengeReference",
+              "expiresAt"
+            ],
+            "properties": {
+              "status": {
+                "const": "AUTHENTICATED"
+              },
+              "challengeReference": {
+                "type": "null"
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "status",
+              "challengeReference",
+              "expiresAt"
+            ],
+            "properties": {
+              "status": {
+                "enum": [
+                  "REQUIRED_ACTION",
+                  "FAILED"
+                ]
+              },
+              "challengeReference": {
+                "type": "null"
+              },
+              "expiresAt": {
+                "type": "null"
+              }
+            }
+          }
+        ]
+      },
+      "AccountConsent": {
+        "type": "object",
+        "required": [
+          "version",
+          "text",
+          "hash",
+          "purpose",
+          "source"
+        ],
+        "properties": {
+          "version": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "hash": {
+            "type": "string"
+          },
+          "purpose": {
+            "const": "ACCOUNT_ACCESS"
+          },
+          "source": {
+            "enum": ["MOCK", "PULSE"]
+          }
+        }
+      },
+      "Session": {
+        "oneOf": [
+          {
+            "type": "object",
+            "required": [
+              "authenticated"
+            ],
+            "properties": {
+              "authenticated": {
+                "const": false
+              }
+            }
+          },
+          {
+            "type": "object",
+            "required": [
+              "authenticated",
+              "userId",
+              "roles",
+              "expiresAt",
+              "source"
+            ],
+            "properties": {
+              "authenticated": {
+                "const": true
+              },
+              "userId": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "roles": {
+                "type": "array",
+                "items": {
+                  "enum": [
+                    "STUDENT",
+                    "ADMIN",
+                    "SUPPORT",
+                    "SECURITY_AUDITOR"
+                  ]
+                }
+              },
+              "expiresAt": {
+                "type": "string",
+                "format": "date-time"
+              },
+              "source": {
+                "enum": ["MOCK", "PULSE"]
+              }
+            }
+          }
+        ]
+      },
+      "Me": {
+        "type": "object",
+        "required": [
+          "userId",
+          "status",
+          "roles",
+          "createdAt",
+          "issuer",
+          "displayName",
+          "source"
+        ],
+        "properties": {
+          "userId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "status": {
+            "enum": [
+              "ACTIVE",
+              "DISABLED"
+            ]
+          },
+          "roles": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "STUDENT",
+                "ADMIN",
+                "SUPPORT",
+                "SECURITY_AUDITOR"
+              ]
+            }
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "issuer": {
+            "type": "string"
+          },
+          "displayName": {
+            "type": "string"
+          },
+          "source": {
+            "enum": ["MOCK", "PULSE"]
+          }
+        }
+      },
+      "Problem": {
+        "type": "object",
+        "required": [
+          "status",
+          "code"
+        ],
+        "properties": {
+          "status": {
+            "type": "integer"
+          },
+          "code": {
+            "type": "string"
+          }
+        }
+      }
+    }
+  }
+}

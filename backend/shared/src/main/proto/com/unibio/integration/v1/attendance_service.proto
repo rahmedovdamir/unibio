@@ -11,7 +11,15 @@ option java_outer_classname = "AttendanceServiceContract";
 // Internal API. Browser clients must not call this service directly.
 service UniversityIntegrationService {
   rpc SubmitAttendance(SubmitAttendanceRequest) returns (SubmitAttendanceResponse);
+  rpc GetAttendanceResult(GetAttendanceResultRequest) returns (SubmitAttendanceResponse);
   rpc ValidateAttendanceQr(ValidateAttendanceQrRequest) returns (ValidateAttendanceQrResponse);
+}
+
+// Read-only lookup. A digest binds the result without sending QR bytes.
+message GetAttendanceResultRequest {
+  string operation_id = 1;
+  string user_id = 2;
+  string operation_digest = 3;
 }
 
 message ValidateAttendanceQrRequest { string qr_payload = 1; }

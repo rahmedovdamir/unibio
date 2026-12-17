@@ -8,4 +8,14 @@
 **/.gradle/
 **/node_modules/
 **/__pycache__/
+/infrastructure/https/dev-certs/
 
+
+# Локальная сборка фронтенда.
+/frontend/node_modules/
+/frontend/dist/
+/frontend/coverage/
+/frontend/dist-production/
+
+# Ключи локального Pulse MVP.
+.env.pulse.local

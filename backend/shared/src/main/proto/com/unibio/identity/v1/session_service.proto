@@ -7,6 +7,14 @@ option java_outer_classname = "SessionServiceContract";
 // Только доверенные сервисы. Browser token и assertion нельзя журналировать.
 service SessionService {
   rpc ResolveSession(ResolveSessionRequest) returns (ResolveSessionResponse);
+  // Biometric only; opaque internal binding, no browser token.
+  rpc CheckDispatchSession(CheckDispatchSessionRequest) returns (CheckDispatchSessionResponse);
 }
 message ResolveSessionRequest { string session_token = 1; }
 message ResolveSessionResponse { string identity_assertion = 1; }
+
+message CheckDispatchSessionRequest {
+  string subject_id = 1;
+  string session_binding = 2;
+}
+message CheckDispatchSessionResponse { bool active = 1; }

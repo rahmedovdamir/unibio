@@ -6,10 +6,13 @@ option java_package = "com.unibio.integration.grpc.contract";
 option java_multiple_files = true;
 option java_outer_classname = "UniversityIdentityServiceContract";
 
-// Internal API. Only Identity Service may call this mock SSO boundary.
+// Внутренний API входа MOCK/PULSE. Вызывать может только Identity Service.
 service UniversityIdentityService {
   rpc LoginWithCredentials(CredentialLoginRequest) returns (UniversityLoginResult);
   rpc CompleteMfa(MfaConfirmationRequest) returns (UniversityLoginResult);
+
+  // Только от Identity. Повторять можно лишь тот же bind, не вход/OTP.
+  rpc BindExternalSession(BindExternalSessionRequest) returns (BindExternalSessionReceipt);
 
   // Старый redirect-контракт сохранён; публичные REST-маршруты отключены.
   rpc StartLogin(StartLoginRequest) returns (StartLoginResponse);
@@ -20,6 +23,7 @@ service UniversityIdentityService {
 enum UniversityIdentitySource {
   UNIVERSITY_IDENTITY_SOURCE_UNSPECIFIED = 0;
   UNIVERSITY_IDENTITY_SOURCE_MOCK = 1;
+  UNIVERSITY_IDENTITY_SOURCE_PULSE = 2; // Серверный Pulse flow, включается отдельно.
 }
 
 message StartLoginRequest {
@@ -63,12 +67,14 @@ message CredentialLoginRequest {
   string browser_binding_hash = 2;
   string login = 3;
   string password = 4;
+  bool supports_session_binding = 5;
 }
 
 message MfaConfirmationRequest {
   string attempt_reference = 1;
   string browser_binding_hash = 2;
   string code = 3;
+  bool supports_session_binding = 4;
 }
 
 enum UniversityLoginStatus {
@@ -86,4 +92,25 @@ message UniversityLoginResult {
   string external_subject = 4;
   string display_name = 5;
   UniversityIdentitySource source = 6;
+  string pending_reference = 7; // Только server-to-server.
+  bool verified_mock_mfa = 8; // Не выводится из наличия профиля.
+}
+
+message BindExternalSessionRequest {
+  string pending_reference = 1;
+  string attempt_hash = 2;
+  string browser_binding_hash = 3;
+  string issuer = 4;
+  string external_subject = 5;
+  UniversityIdentitySource source = 6;
+  string user_id = 7;
+  int64 generation = 8;
+}
+
+message BindExternalSessionReceipt {
+  string receipt_id = 1;
+  string user_id = 2;
+  int64 generation = 3;
+  string pending_reference = 4;
+  int64 expires_at_unix = 5;
 }
