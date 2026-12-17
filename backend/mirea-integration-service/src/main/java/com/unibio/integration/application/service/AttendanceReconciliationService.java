@@ -23,7 +23,7 @@ public class AttendanceReconciliationService {
                 "Подтверждённый результат пока отсутствует");
         if (existing == null) return unknown;
         existing.requireSameRequest(userId, digest);
-        if (existing.source() == IntegrationSource.MOCK && (existing.state() == UpstreamOperationState.CONFIRMED
+        if ((existing.source() == IntegrationSource.MOCK || existing.source() == IntegrationSource.PULSE) && (existing.state() == UpstreamOperationState.CONFIRMED
                 || existing.state() == UpstreamOperationState.REJECTED)) return existing.toResult();
         // Локальный отказ до сетевого вызова — достаточное доказательство, что записи не было.
         if (existing.source() == IntegrationSource.INTEGRATION && existing.state() == UpstreamOperationState.REJECTED

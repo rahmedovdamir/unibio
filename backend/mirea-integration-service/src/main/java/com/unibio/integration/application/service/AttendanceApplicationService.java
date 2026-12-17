@@ -22,6 +22,8 @@ import java.time.Instant;
 @Service
 @RequiredArgsConstructor
 public class AttendanceApplicationService implements SubmitAttendanceUseCase {
+    @org.springframework.beans.factory.annotation.Value("${unibio.integration.mode:pulse}")
+    private String mode = "pulse";
 
     private final UniversityAttendancePort universityAttendance;
     private final UpstreamOperationRepository operations;
@@ -32,7 +34,7 @@ public class AttendanceApplicationService implements SubmitAttendanceUseCase {
     public AttendanceDispatchResult submit(SubmitAttendanceCommand command, Intent intent) {
         String digest = AttendanceOperationDigest.of(command.operationId(), command.userId(), command.qrPayload());
         if (intent == null || !command.userId().equals(intent.subjectId()) || !command.operationId().equals(intent.operationId())
-                || !digest.equals(intent.digest()) || !"mock".equals(intent.environment())) {
+                || !digest.equals(intent.digest()) || !mode.equals(intent.environment())) {
             throw new IllegalArgumentException("Dispatch intent does not match");
         }
         var existing = operations.findById(command.operationId());

@@ -54,9 +54,15 @@
               "image/png": {}
             }
           },
-          "401": { "description": "Authentication required" },
-          "404": { "description": "No supported avatar" },
-          "default": { "description": "Photo unavailable or request rejected" }
+          "401": {
+            "description": "Authentication required"
+          },
+          "404": {
+            "description": "No supported avatar"
+          },
+          "default": {
+            "description": "Photo unavailable or request rejected"
+          }
         }
       }
     },
@@ -435,6 +441,83 @@
           }
         }
       }
+    },
+    "/biometrics/verifications/{id}/capture": {
+      "post": {
+        "summary": "Verify capture for an Attendance-bound transaction",
+        "responses": {
+          "200": {
+            "description": "Verification result; no images, embeddings or scores",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Verification"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected; inspect stable code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          },
+          {
+            "$ref": "#/components/parameters/Csrf"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Capture"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/biometrics/verifications/{id}": {
+      "get": {
+        "summary": "Get own session-bound verification and unconsumed grant",
+        "responses": {
+          "200": {
+            "description": "Current transaction state; grant reference only while valid and verified",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Verification"
+                }
+              }
+            }
+          },
+          "default": {
+            "description": "Request rejected; inspect stable code",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Problem"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/Id"
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -684,6 +767,73 @@
               "contentEncoding": "base64",
               "maxLength": 1398104
             }
+          }
+        }
+      },
+      "Verification": {
+        "type": "object",
+        "required": [
+          "id",
+          "state",
+          "expiresAt",
+          "remainingAttempts",
+          "source"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "state": {
+            "enum": [
+              "WAITING_CAPTURE",
+              "VERIFIED",
+              "REJECTED",
+              "EXPIRED",
+              "CANCELLED",
+              "CONSUMED",
+              "DISPATCH_PENDING",
+              "DISPATCH_AUTHORIZED"
+            ]
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "remainingAttempts": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 5
+          },
+          "challenge": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Returned only to internal Attendance during challenge creation"
+          },
+          "code": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "source": {
+            "const": "PULSE"
+          },
+          "grantRef": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Opaque reference; only internal Attendance can consume it"
+          },
+          "grantExpiresAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
           }
         }
       }

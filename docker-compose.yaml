@@ -153,7 +153,7 @@ services:
     environment:
       <<: *telemetry-environment
       MIREA_AUTH_MODE: pulse
-      ATTENDANCE_READ_ONLY: "true"
+      ATTENDANCE_READ_ONLY: "${ATTENDANCE_READ_ONLY:-false}"
       DB_URL: jdbc:postgresql://postgres:5432/attendance
       DB_USERNAME: attendance
       DB_PASSWORD: ${ATTENDANCE_DB_PASSWORD:?Set ATTENDANCE_DB_PASSWORD}

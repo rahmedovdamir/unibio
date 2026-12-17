@@ -21,6 +21,8 @@ import static com.unibio.attendance.domain.AttendanceException.Code.*;
 @Component
 @RequiredArgsConstructor
 public class UniversityAttendanceGrpcAdapter implements UniversityAttendancePort {
+    @org.springframework.beans.factory.annotation.Value("${MIREA_AUTH_MODE:pulse}")
+    private String mode = "pulse";
     private final UniversityIntegrationServiceGrpc.UniversityIntegrationServiceBlockingStub stub;
     @Override public String validateQr(String qrPayload) {
         try {
@@ -34,15 +36,13 @@ public class UniversityAttendanceGrpcAdapter implements UniversityAttendancePort
     }
     @Override public Result submit(Attempt attempt, String qrPayload, String assertion) {
         try {
-            var response = stub.withDeadlineAfter(5, TimeUnit.SECONDS).submitAttendance(SubmitAttendanceRequest.newBuilder()
+            var response = stub.withDeadlineAfter(19, TimeUnit.SECONDS).submitAttendance(SubmitAttendanceRequest.newBuilder()
                     .setOperationId(attempt.id().toString()).setUserId(attempt.subjectId().toString())
                     .setQrPayload(qrPayload).setDispatchAssertion(assertion).build());
             if (!response.getOperationId().equals(attempt.id().toString())) return unknown();
             String code = response.getResultCode().name().replace("ATTENDANCE_RESULT_CODE_", "");
             return switch (response.getStatus()) {
-                case ATTENDANCE_DISPATCH_STATUS_CONFIRMED -> response.getSource() == AttendanceSource.ATTENDANCE_SOURCE_MOCK
-                        && response.hasReceipt() && !response.getReceipt().isBlank() && response.getReceipt().length() <= 512
-                        ? new Result("CONFIRMED", "CONFIRMED", response.getReceipt()) : unknown();
+                case ATTENDANCE_DISPATCH_STATUS_CONFIRMED -> confirmation(response).orElseGet(UniversityAttendanceGrpcAdapter::unknown);
                 case ATTENDANCE_DISPATCH_STATUS_REJECTED -> new Result("REJECTED", code, null);
                 default -> unknown();
             };
@@ -58,19 +58,34 @@ public class UniversityAttendanceGrpcAdapter implements UniversityAttendancePort
                     && response.getStatus() == com.unibio.integration.grpc.contract.AttendanceDispatchStatus.ATTENDANCE_DISPATCH_STATUS_REJECTED
                     && response.getResultCode() == com.unibio.integration.grpc.contract.AttendanceResultCode.ATTENDANCE_RESULT_CODE_AUTH_REQUIRED
                     && !response.hasReceipt()) return Optional.of(new Result("REJECTED", "AUTH_REQUIRED", null));
-            if (response.getSource() != AttendanceSource.ATTENDANCE_SOURCE_MOCK) return Optional.empty();
+            if (response.getSource() != expectedSource()) return Optional.empty();
             return switch (response.getStatus()) {
-                case ATTENDANCE_DISPATCH_STATUS_CONFIRMED -> response.hasReceipt() && !response.getReceipt().isBlank()
-                        && response.getReceipt().length() <= 512
-                        ? Optional.of(new Result("CONFIRMED", "CONFIRMED", response.getReceipt())) : Optional.empty();
+                case ATTENDANCE_DISPATCH_STATUS_CONFIRMED -> confirmation(response);
                 case ATTENDANCE_DISPATCH_STATUS_REJECTED -> switch (response.getResultCode()) {
                     case ATTENDANCE_RESULT_CODE_INVALID_QR -> Optional.of(new Result("REJECTED", "INVALID_QR", null));
-                    case ATTENDANCE_RESULT_CODE_UPSTREAM_REJECTED -> Optional.of(new Result("REJECTED", "UPSTREAM_REJECTED", null));
+                    case ATTENDANCE_RESULT_CODE_UPSTREAM_REJECTED, ATTENDANCE_RESULT_CODE_ATTENDANCE_NOT_OPEN,
+                         ATTENDANCE_RESULT_CODE_SESSION_EXPIRED, ATTENDANCE_RESULT_CODE_RATE_LIMITED,
+                         ATTENDANCE_RESULT_CODE_AUTH_REQUIRED -> Optional.of(new Result("REJECTED",
+                            response.getResultCode().name().substring("ATTENDANCE_RESULT_CODE_".length()), null));
                     default -> Optional.empty();
                 };
                 default -> Optional.empty();
             };
         } catch (StatusRuntimeException exception) { return Optional.empty(); }
+    }
+
+    private AttendanceSource expectedSource() {
+        return "pulse".equals(mode) ? AttendanceSource.ATTENDANCE_SOURCE_PULSE : AttendanceSource.ATTENDANCE_SOURCE_MOCK;
+    }
+
+    private Optional<Result> confirmation(com.unibio.integration.grpc.contract.SubmitAttendanceResponse response) {
+        if (response.getSource() != expectedSource()) return Optional.empty();
+        // Pulse может подтвердить отметку одним флагом без идентификатора занятия.
+        if ("pulse".equals(mode)) {
+            if (response.getResultCode() != com.unibio.integration.grpc.contract.AttendanceResultCode.ATTENDANCE_RESULT_CODE_CONFIRMED) return Optional.empty();
+        } else if (!response.hasReceipt()) return Optional.empty();
+        if (response.hasReceipt() && (response.getReceipt().isBlank() || response.getReceipt().length() > 512)) return Optional.empty();
+        return Optional.of(new Result("CONFIRMED", "CONFIRMED", response.hasReceipt() ? response.getReceipt() : null));
     }
 
     private static Result unknown() { return new Result("UNKNOWN", "DISPATCH_UNKNOWN", null); }

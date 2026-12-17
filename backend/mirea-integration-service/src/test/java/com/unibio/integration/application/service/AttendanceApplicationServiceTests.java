@@ -160,7 +160,7 @@ class AttendanceApplicationServiceTests {
     private static Intent intent(SubmitAttendanceCommand command) {
         return new Intent(UUID.randomUUID(), command.userId(), command.operationId(),
                 AttendanceOperationDigest.of(command.operationId(), command.userId(), command.qrPayload()),
-                "a".repeat(64), UUID.randomUUID(), UUID.randomUUID(), "mock", Instant.now().plusSeconds(15));
+                "a".repeat(64), UUID.randomUUID(), UUID.randomUUID(), "pulse", Instant.now().plusSeconds(15));
     }
 
     private SubmitAttendanceCommand command() {

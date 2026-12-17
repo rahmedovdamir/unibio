@@ -15,11 +15,12 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.*;
 
 class UniversityAttendanceGrpcAdapterTests {
-    @Test void onlyMatchingMockConfirmationWithReceiptIsAcceptedAndUnavailableIsNotRetried() throws Exception {
+    @Test void onlyMatchingPulseConfirmationIsAcceptedAndUnavailableIsNotRetried() throws Exception {
         var attempt = new Attempt(UUID.randomUUID(), UUID.randomUUID(), "a".repeat(64), "k", "d", "f", "DISPATCHING", UUID.randomUUID(), Instant.now().plusSeconds(60), null, null, null);
         var reply = new AtomicReference<>(SubmitAttendanceResponse.newBuilder().setOperationId(attempt.id().toString())
                 .setStatus(AttendanceDispatchStatus.ATTENDANCE_DISPATCH_STATUS_CONFIRMED)
-                .setSource(AttendanceSource.ATTENDANCE_SOURCE_MOCK).setReceipt("mock-receipt").build());
+                .setSource(AttendanceSource.ATTENDANCE_SOURCE_PULSE).setReceipt("lesson-1")
+                .setResultCode(AttendanceResultCode.ATTENDANCE_RESULT_CODE_CONFIRMED).build());
         var calls = new AtomicInteger();
         String name = InProcessServerBuilder.generateName();
         var server = InProcessServerBuilder.forName(name).directExecutor().addService(new UniversityIntegrationServiceGrpc.UniversityIntegrationServiceImplBase() {
@@ -38,11 +39,15 @@ class UniversityAttendanceGrpcAdapterTests {
             var adapter = new UniversityAttendanceGrpcAdapter(UniversityIntegrationServiceGrpc.newBlockingStub(channel));
             assertThat(adapter.submit(attempt, "exact-qr", "assertion").state()).isEqualTo("CONFIRMED");
             var valid = reply.get();
-            reply.set(valid.toBuilder().setSource(AttendanceSource.ATTENDANCE_SOURCE_PULSE).build());
+            reply.set(valid.toBuilder().setSource(AttendanceSource.ATTENDANCE_SOURCE_MOCK).build());
             assertThat(adapter.submit(attempt, "exact-qr", "assertion").state()).isEqualTo("UNKNOWN");
             reply.set(valid.toBuilder().setOperationId(UUID.randomUUID().toString()).build());
             assertThat(adapter.submit(attempt, "exact-qr", "assertion").state()).isEqualTo("UNKNOWN");
             reply.set(valid.toBuilder().clearReceipt().build());
+            var confirmed = adapter.submit(attempt, "exact-qr", "assertion");
+            assertThat(confirmed.state()).isEqualTo("CONFIRMED");
+            assertThat(confirmed.receipt()).isNull();
+            reply.set(valid.toBuilder().clearResultCode().build());
             assertThat(adapter.submit(attempt, "exact-qr", "assertion").state()).isEqualTo("UNKNOWN");
             int before = calls.get(); reply.set(null);
             assertThat(adapter.submit(attempt, "exact-qr", "assertion").state()).isEqualTo("UNKNOWN");

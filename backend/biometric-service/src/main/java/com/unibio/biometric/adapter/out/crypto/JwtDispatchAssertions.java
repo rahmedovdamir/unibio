@@ -33,7 +33,7 @@ public class JwtDispatchAssertions implements DispatchAssertions {
         var claims = JwtClaimsSet.builder().issuer("biometric-service").subject(actor.subjectId().toString())
                 .audience(List.of("mirea-integration-service")).id(verification.id().toString())
                 .issuedAt(Instant.now(clock)).expiresAt(expiresAt).claim("purpose", "attendance.dispatch.intent")
-                .claim("environment", "mock").claim("operation_id", verification.operationId().toString())
+                .claim("environment", actor.source().toLowerCase(java.util.Locale.ROOT)).claim("operation_id", verification.operationId().toString())
                 .claim("operation_digest", verification.operationDigest()).claim("session_binding", actor.sessionBinding())
                 .claim("template_version", verification.versionId().toString()).claim("consent_id", verification.consentId().toString()).build();
         return encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims)).getTokenValue();

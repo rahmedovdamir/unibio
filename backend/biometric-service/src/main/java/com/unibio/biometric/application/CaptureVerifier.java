@@ -59,7 +59,7 @@ public class CaptureVerifier {
                     || !Float.isFinite(comparison.similarity()) || comparison.similarity() < -1f || comparison.similarity() > 1f) throw new BiometricException(MODEL_MISMATCH);
             if ("MOCK".equals(template.source())) return comparison.similarity() >= 0.99999f;
             if (pulseLocalTest && "PULSE".equals(actor.source()) && "LOCAL_TEST".equals(template.source())) {
-                // Предварительный порог локального MVP. Источник не допускается к внешнему dispatch.
+                // Предварительный порог SFace для локального стенда.
                 return comparison.similarity() >= localThreshold;
             }
             throw new BiometricException(SOURCE_MISMATCH);

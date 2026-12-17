@@ -10,7 +10,7 @@ export function onExpiry(listener) {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
-const paths = /^\/(?:auth(?:\/|$)|me$|biometrics(?:\/|$)|schedule(?:\?|$))/;
+const paths = /^\/(?:auth(?:\/|$)|me$|attendance\/attempts(?:\/|$)|biometrics(?:\/|$)|schedule(?:\?|$))/;
 export const isId = value => typeof value === 'string' && /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i.test(value);
 export const operationKey = () => globalThis.crypto.randomUUID();
 
@@ -85,12 +85,16 @@ export const api = {
     ? post('/biometrics/renewals', { expectedActiveVersionId: n(version) }, { key, signal })
     : post('/biometrics/enrollments', {}, { key, signal }),
   capture: (kind, id, challenge, frames, signal) => {
-    if (!['enrollments', 'renewals'].includes(kind)) throw new ApiError(400, 'INVALID_REQUEST');
+    if (!['enrollments', 'renewals', 'verifications'].includes(kind)) throw new ApiError(400, 'INVALID_REQUEST');
     return post('/biometrics/' + kind + '/' + n(id) + '/capture', { challenge, frames }, { deadline: 12000, signal });
   },
   captureStatus: (kind, id, signal) => {
-    if (!['enrollments', 'renewals'].includes(kind)) throw new ApiError(400, 'INVALID_REQUEST');
+    if (!['enrollments', 'renewals', 'verifications'].includes(kind)) throw new ApiError(400, 'INVALID_REQUEST');
     return request('/biometrics/' + kind + '/' + n(id), { signal });
   },
+  startAttempt: (qr, key, signal) => post('/attendance/attempts', { qr_payload: qr }, { key, signal }),
+  confirm: (id, qr, grant, signal) => post('/attendance/attempts/' + n(id) + '/confirm',
+    { qr_payload: qr, grant_ref: grant }, { deadline: 25000, signal }),
+  attempt: (id, signal) => request('/attendance/attempts/' + n(id), { signal }),
   schedule: (from, to, signal) => request('/schedule?' + new URLSearchParams({ from, to }), { signal, deadline: 30000 }),
 };

@@ -26,7 +26,7 @@ public class VerificationGrpcAdapter implements VerificationPort {
             var response = stub.withDeadlineAfter(3, TimeUnit.SECONDS).createChallenge(CreateChallengeRequest.newBuilder()
                     .setSessionToken(actor.sessionToken()).setOperationId(attempt.id().toString())
                     .setOperationDigest(attempt.operationDigest()).setExpiresAtUnix(attempt.expiresAt().getEpochSecond()).build());
-            if (!"MOCK".equals(response.getSource()) || response.getExpiresAtUnix() <= 0) throw new AttendanceException(DEPENDENCY_UNAVAILABLE);
+            if (!actor.source().equals(response.getSource()) || response.getExpiresAtUnix() <= 0) throw new AttendanceException(DEPENDENCY_UNAVAILABLE);
             if ("WAITING_CAPTURE".equals(response.getState()) && !response.getChallenge().matches("[A-Za-z0-9_-]{43}")) throw new AttendanceException(DEPENDENCY_UNAVAILABLE);
             return new Challenge(UUID.fromString(response.getVerificationId()), response.getChallenge(), response.getState(), Instant.ofEpochSecond(response.getExpiresAtUnix()));
         } catch (StatusRuntimeException exception) { throw mapped(exception); }

@@ -96,7 +96,7 @@ public class VerificationGrpcController extends VerificationServiceGrpc.Verifica
                 uuid(request.getOperationId()), request.getOperationDigest(), request.getSessionBinding(),
                 uuid(request.getTemplateVersionId()), uuid(request.getConsentId()), request.getEnvironment());
         if (!intent.sessionBinding().matches("[a-f0-9]{64}") || !intent.digest().matches("[A-Za-z0-9_-]{43}")
-                || !"mock".equals(intent.environment())) throw new IllegalArgumentException();
+                || !java.util.Set.of("mock", "pulse").contains(intent.environment())) throw new IllegalArgumentException();
         // До начала транзакции Biometric, без удержания DB lock на сетевом вызове.
         if (!identity.permitsDispatch(subject, intent.sessionBinding())) {
             throw new BiometricException(BiometricException.Code.AUTH_REQUIRED);

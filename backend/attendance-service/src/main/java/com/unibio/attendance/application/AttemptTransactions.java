@@ -22,6 +22,8 @@ import static com.unibio.attendance.domain.AttendanceException.Code.*;
 @RequiredArgsConstructor
 @Transactional
 public class AttemptTransactions {
+    @org.springframework.beans.factory.annotation.Value("${MIREA_AUTH_MODE:pulse}")
+    private String mode = "pulse";
     private final AttemptRepository repository;
     private final Clock clock;
     @org.springframework.beans.factory.annotation.Value("${ATTENDANCE_READ_ONLY:true}")
@@ -121,6 +123,6 @@ public class AttemptTransactions {
     public void requireActor(Actor actor) {
         if (readOnly) throw new AttendanceException(FORBIDDEN);
         if (!Instant.now(clock).isBefore(actor.authorizationExpiresAt())) throw new AttendanceException(AUTH_REQUIRED);
-        if (!"MOCK".equals(actor.source())) throw new AttendanceException(FORBIDDEN);
+        if (!mode.equalsIgnoreCase(actor.source())) throw new AttendanceException(FORBIDDEN);
     }
 }

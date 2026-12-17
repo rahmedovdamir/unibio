@@ -19,6 +19,8 @@ import java.util.Optional;
 @Service
 @RequiredArgsConstructor
 public class SessionApplicationService implements ResolveSessionUseCase, LogoutUseCase {
+    @org.springframework.beans.factory.annotation.Value("${unibio.integration.client.auth-mode:pulse}")
+    private String mode = "pulse";
 
     private static final int MAX_TOKEN_LENGTH = 128;
 
@@ -43,7 +45,7 @@ public class SessionApplicationService implements ResolveSessionUseCase, LogoutU
     public boolean permitsDispatch(java.util.UUID subjectId, String binding) {
         return subjectId != null && binding != null && binding.matches("[a-f0-9]{64}")
                 && resolveHash(binding).filter(actor -> subjectId.equals(actor.user().id())
-                && actor.externalAccount().source() == com.unibio.identity.domain.model.IdentitySource.MOCK).isPresent();
+                && actor.externalAccount().source().name().equalsIgnoreCase(mode)).isPresent();
     }
 
     private Optional<AuthenticatedUser> resolveHash(String hash) {

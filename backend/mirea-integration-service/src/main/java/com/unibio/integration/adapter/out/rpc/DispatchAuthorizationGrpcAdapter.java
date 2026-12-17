@@ -64,7 +64,7 @@ public final class DispatchAuthorizationGrpcAdapter implements DispatchAuthoriza
     }
 
     @Override public Decision authorize(Intent intent) {
-        if (!"mock".equals(intent.environment()) || !clock.instant().isBefore(intent.expiresAt())) return Decision.DENIED;
+        if (!java.util.Set.of("mock", "pulse").contains(intent.environment()) || !clock.instant().isBefore(intent.expiresAt())) return Decision.DENIED;
         Span span = tracer == null ? Span.getInvalid()
                 : tracer.spanBuilder("unibio.dispatch.authorize.client").setSpanKind(SpanKind.CLIENT).startSpan();
         try (var scope = span.makeCurrent()) {

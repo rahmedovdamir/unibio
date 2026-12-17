@@ -72,6 +72,7 @@ public class VerificationService {
     public View capture(Actor actor, UUID id, String challenge, List<byte[]> frames) {
         requireActor(actor);
         CaptureVerifier.requireFrames(frames);
+        if ("PULSE".equals(actor.source()) && frames.size() != 3) throw new BiometricException(INVALID_CAPTURE);
         var profile = biometrics.lockProfile(actor.subjectId());
         var verification = load(actor, profile, id);
         requireState(verification, "WAITING_CAPTURE");
@@ -133,7 +134,7 @@ public class VerificationService {
     // Commit перед выходом из RPC. Revoke/delete/renewal используют ту же блокировку профиля.
     @Transactional(propagation = Propagation.REQUIRED)
     public void authorizeDispatch(DispatchIntent intent) {
-        if (!"mock".equals(intent.environment()) || intent.sessionBinding() == null
+        if (!document.source().toLowerCase(java.util.Locale.ROOT).equals(intent.environment()) || intent.sessionBinding() == null
                 || !intent.sessionBinding().matches("[a-f0-9]{64}")) throw new BiometricException(INVALID_OPERATION);
         var profile = biometrics.lockProfile(intent.subjectId());
         var v = verifications.find(profile.id(), intent.verificationId())
@@ -157,7 +158,7 @@ public class VerificationService {
     private Template activeProfile(UUID subjectId, Profile profile, Verification verification) {
         var consent = biometrics.latestConsent(subjectId).orElseThrow(() -> new BiometricException(NO_CONSENT));
         Instant now = Instant.now(clock);
-        if (!consent.validAt(now) || !ConsentDocument.VERSION.equals(consent.policyVersion())
+        if (!consent.validAt(now) || !document.version().equals(consent.policyVersion())
                 || !document.hash().equals(consent.documentHash())) throw new BiometricException(NO_CONSENT);
         if (!"ACTIVE".equals(profile.state()) || profile.activeVersionId() == null) throw new BiometricException(PROFILE_REQUIRED);
         if (verification != null && (!verification.versionId().equals(profile.activeVersionId())
@@ -165,7 +166,10 @@ public class VerificationService {
         var template = biometrics.template(profile.activeVersionId());
         if (!"ACTIVE".equals(template.state()) || !now.isBefore(template.expiresAt())
                 || !template.consentId().equals(consent.id())) throw new BiometricException(PROFILE_VERSION_CONFLICT);
-        if (!"MOCK".equals(template.source())) throw new BiometricException(SOURCE_MISMATCH);
+        if ("PULSE".equals(document.source())) {
+            if (!"LOCAL_TEST".equals(template.source()) || template.dimension() != 128
+                    || !template.padModelVersion().startsWith("minifasnet-v2-")) throw new BiometricException(SOURCE_MISMATCH);
+        } else if (!"MOCK".equals(template.source())) throw new BiometricException(SOURCE_MISMATCH);
         return template;
     }
     private Verification load(Actor actor, Profile profile, UUID id) {
@@ -190,13 +194,14 @@ public class VerificationService {
     }
     private void requireActor(Actor actor) {
         if (!Instant.now(clock).isBefore(actor.authorizationExpiresAt())) throw new BiometricException(AUTH_REQUIRED);
-        if (!"MOCK".equals(actor.source())) throw new BiometricException(IDENTITY_SOURCE_UNSUPPORTED);
+        if (!document.source().equals(actor.source()) || ("PULSE".equals(actor.source())
+                && !"urn:unibio:provider:pulse".equals(actor.universityIssuer()))) throw new BiometricException(IDENTITY_SOURCE_UNSUPPORTED);
     }
     private View view(Verification v, boolean includeChallenge, String code) {
         boolean verified = "VERIFIED".equals(v.state());
         return new View(v.id(), v.state(), v.expiresAt(), "WAITING_CAPTURE".equals(v.state()) ? 5 - v.failures() : 0,
                 includeChallenge ? challenge(v.id(), v.sessionBinding()) : null, verified ? grant(v) : null,
-                v.grantExpiresAt(), code, "MOCK");
+                v.grantExpiresAt(), code, document.source());
     }
     private String challenge(UUID id, String binding) { return tokens.issue(id, "verification:" + binding); }
     private String grant(Verification v) { return tokens.issue(v.id(), "grant:" + v.sessionBinding()); }

@@ -32,8 +32,8 @@ public class AttendanceController {
     @JsonNaming(PropertyNamingStrategies.SnakeCaseStrategy.class)
     record AttemptView(UUID attemptId, String status, UUID verificationId, String challenge, Instant expiresAt,
                        String code, String receipt, Instant confirmedAt, String source) {
-        static AttemptView of(Attempt a, String challenge) {
-            return new AttemptView(a.id(), a.state(), a.verificationId(), challenge, a.expiresAt(), a.code(), a.receipt(), a.confirmedAt(), "MOCK");
+        static AttemptView of(Attempt a, String challenge, String source) {
+            return new AttemptView(a.id(), a.state(), a.verificationId(), challenge, a.expiresAt(), a.code(), a.receipt(), a.confirmedAt(), source);
         }
         @Override public String toString() { return "AttemptView[id=" + attemptId + ", status=" + status + "]"; }
     }
@@ -42,17 +42,17 @@ public class AttendanceController {
     AttemptView start(@AuthenticationPrincipal Actor actor, @RequestHeader("Idempotency-Key") String key, HttpServletRequest request) throws IOException {
         var body = body(request, StartRequest.class);
         var started = attendance.start(actor, key, body.qrPayload());
-        return AttemptView.of(started.attempt(), started.challenge());
+        return AttemptView.of(started.attempt(), started.challenge(), actor.source());
     }
     @GetMapping("/{id}")
     AttemptView status(@AuthenticationPrincipal Actor actor, @PathVariable UUID id, CsrfToken csrf) {
         csrf.getToken();
-        return AttemptView.of(attendance.status(actor, id), null);
+        return AttemptView.of(attendance.status(actor, id), null, actor.source());
     }
     @PostMapping("/{id}/confirm")
     AttemptView confirm(@AuthenticationPrincipal Actor actor, @PathVariable UUID id, HttpServletRequest request) throws IOException {
         var body = body(request, ConfirmRequest.class);
-        return AttemptView.of(attendance.confirm(actor, id, body.grantRef(), body.qrPayload()), null);
+        return AttemptView.of(attendance.confirm(actor, id, body.grantRef(), body.qrPayload()), null, actor.source());
     }
     private <T> T body(HttpServletRequest request, Class<T> type) throws IOException {
         byte[] bytes = request.getInputStream().readNBytes(16 * 1024 + 1);

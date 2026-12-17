@@ -75,7 +75,7 @@ function useCamera(facing) {
   return { video, start, stop, devices, ...state };
 }
 
-export function Camera({ scanner = false, onCode, onCapture, busy = false, expiresAt }) {
+export function Camera({ scanner = false, onCode, onCapture, busy = false, expiresAt, captureLabel = 'Подтвердить по камере' }) {
   const { video, start, stop, devices, status, note } = useCamera(scanner ? 'environment' : 'user');
   const [cameraId, setCameraId] = useState('');
   const [capturing, setCapturing] = useState(false);
@@ -107,7 +107,7 @@ export function Camera({ scanner = false, onCode, onCapture, busy = false, expir
             image.data.fill(0);
           }
         } catch {
-          if (live) stop('Не удалось прочитать изображение. Можно ввести код вручную.');
+          if (live) stop('Не удалось прочитать изображение. Попробуйте включить камеру снова.');
           return;
         }
         if (live && acceptQr(code)) {
@@ -160,7 +160,7 @@ export function Camera({ scanner = false, onCode, onCapture, busy = false, expir
     </div>
     {scanner && status === 'ready' && <p className="muted" role="status">Ищем QR в рамке.</p>}
     {onCapture && <ActionButton icon="camera" disabled={busy || capturing || status !== 'ready' || (expiresAt && Date.parse(expiresAt) <= Date.now())}
-      onClick={captureFrames}>{capturing ? 'Снимаем кадры…' : busy ? 'Проверяем…' : 'Подтвердить по камере'}</ActionButton>}
+      onClick={captureFrames}>{capturing ? 'Снимаем кадры…' : busy ? 'Проверяем…' : captureLabel}</ActionButton>}
     {note && <Notice kind="warning">{note}</Notice>}
     <div className="row camera-controls">
       {status === 'ready' || status === 'starting'

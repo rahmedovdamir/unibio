@@ -40,7 +40,7 @@ public class DispatchAssertionVerifier {
                 properties.getIssuer(),
                 properties.getAudience(),
                 properties.getMaxTokenTtl());
-        if (!"mock".equals(properties.getEnvironment())) throw new TokenValidationException();
+        if (!java.util.Set.of("mock", "pulse").contains(properties.getEnvironment())) throw new TokenValidationException();
         Instant expires = Instant.ofEpochSecond(claims.requiredLong("exp"));
         if (!clock.instant().isBefore(expires) || expires.isAfter(clock.instant().plusSeconds(15))) {
             throw new TokenValidationException();

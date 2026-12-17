@@ -20,6 +20,7 @@ unibio:
       enabled: false
   integration:
     client:
+      auth-mode: mock
       host: localhost
       port: 0
       service-identity:
