@@ -117,7 +117,7 @@ def test_missing_or_corrupted_weights_are_rejected_before_inference(tmp_path):
 
 
 def test_opencv_rpc_keeps_local_templates_separate_from_synthetic(model, monkeypatch):
-    monkeypatch.setattr("unibio_engine.server.OpenCvModel", lambda _: model)
+    monkeypatch.setattr("unibio_engine.server.OpenCvModel", lambda _, **kwargs: model)
     server = create_server(Settings(signing_key=KEY, provider="opencv"))
     port = server.add_insecure_port("127.0.0.1:0")
     server.start()

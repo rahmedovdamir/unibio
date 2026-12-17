@@ -1,5 +1,56 @@
 # Biometric Engine
 
+### Взаимный TLS тестового Engine
+
+`python3 tools/mock_e2e.py --engine-mtls` из корня поднимает локальный стенд,
+отдельный CA, server/client сертификаты и тот же синтетический сценарий.
+Engine мандатно проверяет CA сертификата клиента и URI SAN
+spiffe://unibio.mock/biometric-service, отдельно продолжая проверку service JWT.
+Java сверяет CA и DNS/IP имя Engine по SAN, без переназначения authority.
+Для standalone Engine `ENGINE_MTLS_REQUIRED=true` требует три абсолютных пути:
+`ENGINE_MTLS_CA`, `ENGINE_MTLS_CERT` и `ENGINE_MTLS_KEY`. Для healthcheck дополнительно
+нужны probe CA/CRT/KEY (переменные `ENGINE_MTLS_PROBE_CA/CERT/KEY`); сертификат probe
+с собственным URI SAN может вызывать только GetModelInfo. Java принимает такие же
+пути через `BIOMETRIC_ENGINE_MTLS_{CA,CERT,KEY}`, с `BIOMETRIC_ENGINE_MTLS_REQUIRED=true`.
+Ключи готовит `python3 tools/dev_engine_mtls.py <новый каталог>`; не добавляйте их в Git.
+Verification Service документирует отдельную mTLS границу Attendance/Integration → Biometric. Остальные каналы не перешли на production PKI.
+
+### Измерение вычислительных блоков на CPU
+
+Из каталога Engine: `.venv/bin/python tools/benchmark_inference.py --models models --iterations 50`.
+Скрипт сверяет хеши моделей, использует процедурные массивы без реальных лиц и
+раздельно измеряет настоящий вызов YuNet на отрицательном примере и вызов
+SFace feature на числовом массиве 112×112 (без align). Есть одиночный и
+конкурентный режим общей блокировки, p50/p95/p99, throughput, ошибки/отказы и peak RSS.
+Это не end-to-end enrollment, сравнение лиц, оценка точности, нагрузка очереди
+Kafka или PAD. В рабочем контуре реальная биометрия остаётся закрытой.
+
+### Офлайн-оценка качества по scores
+
+`python tools/evaluate_scores.py scores.csv --face-fmr 0.01 --pad-apcer 0.01
+--model-version <version> --pad-version <version> --data-purpose approved-evaluation`
+работает только с локальной CSV, без сети, кадров и embeddings. Поля в порядке:
+
+```csv
+split,task,label,sample_id,subject_ids,species,score
+```
+
+Две части: calibration и evaluation, без пересечения псевдонимов субъектов.
+Для face классы genuine/impostor (для impostor два псевдонима через точку с запятой),
+для pad — bona_fide/attack (для attack обязателен species). Один score в [-1, 1],
+где больший означает совпадение/bona fide; пустое значение — неответ и отказ.
+Пороги выбираются до оценки, на calibration; для PAD ограничение применяется
+к каждому представленному виду отдельно. Отчёт содержит числители, знаменатели,
+долю ошибок, число неответов и SHA-256 исходной таблицы. Метрики с неответами
+интерпретируются как политика fail-closed этого инструмента. Ориентиры:
+[NIST FRTE 1:1](https://pages.nist.gov/frvt/html/frvt11.html)
+и [NIST PAD evaluation](https://pages.nist.gov/frvt/api/FRVT_pad_api_v1.1.pdf#page=6).
+Одинаковые псевдонимы должны обозначать одного человека; скрипт не может
+подтвердить разбиение, согласие и лицензию вместо владельца набора.
+Подготовьте версии, источник, лицензии и ограничения перед оценкой.
+Результаты fixtures не подтверждают настоящий PAD, а запуск инструмента не
+разблокирует production. Разрешённых данных и настоящего PAD пока нет.
+
 Stateless Python 3.12 gRPC-сервис вычислений внутри Biometric Plane. Основной провайдер —
 **OpenCV + YuNet + SFace на CPU**; CUDA, видеокарта и отдельный ONNX Runtime не требуются.
 Сервис не владеет пользователями, согласиями, шаблонами в БД, challenges или grants.

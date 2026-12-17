@@ -9,6 +9,7 @@ import cv2 as cv
 import numpy as np
 
 from unibio_engine.model import Extraction, PresentationDecision
+from unibio_engine.pad import MiniFasNet
 
 MANIFEST = json.loads(files("unibio_engine").joinpath("opencv-model.json").read_text())
 
@@ -37,8 +38,12 @@ class OpenCvModel:
     provider = MANIFEST["provider"]
     pad_available = False
 
-    def __init__(self, directory: Path) -> None:
+    def __init__(self, directory: Path, *, pad_enabled: bool = False) -> None:
         paths = verify_model_files(directory)
+        self._pad = MiniFasNet(directory) if pad_enabled else None
+        self.pad_available = self._pad is not None
+        if self._pad is not None:
+            self.pad_model_version = self._pad.version
         policy = MANIFEST["quality"]
         cv.setNumThreads(1)
         self._lock = threading.Lock()
@@ -92,6 +97,26 @@ class OpenCvModel:
         return Extraction((embedding / norm).astype(np.float32), float(face[-1]), True)
 
     def evaluate_presentation(self, frames: list[np.ndarray]) -> PresentationDecision:
+        if self._pad is None or not 3 <= len(frames) <= 10:
+            return PresentationDecision.INCONCLUSIVE
+        scores = []
+        for pixels in frames:
+            image = cv.cvtColor(pixels, cv.COLOR_RGB2BGR)
+            height, width = image.shape[:2]
+            scale = min(1.0, 640 / max(height, width))
+            if scale < 1:
+                image = cv.resize(image, (round(width * scale), round(height * scale)))
+            with self._lock:
+                self._detector.setInputSize((image.shape[1], image.shape[0]))
+                _, faces = self._detector.detect(image)
+            if faces is None or len(faces) != 1 or not self._quality_passed(image, faces[0]):
+                return PresentationDecision.INCONCLUSIVE
+            scores.append(self._pad.score(image, faces[0]))
+        # Предварительные пороги доступны только в LOCAL_TEST. Требуется калибровка.
+        if min(scores) >= 0.9:
+            return PresentationDecision.PASS
+        if min(scores) <= 0.1:
+            return PresentationDecision.FAIL
         return PresentationDecision.INCONCLUSIVE
 
     @staticmethod

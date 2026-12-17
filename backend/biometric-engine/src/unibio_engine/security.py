@@ -17,6 +17,18 @@ class ServiceIdentityInterceptor(grpc.ServerInterceptor):
         metadata = handler_call_details.invocation_metadata
 
         def authenticated(request, context):
+            subject = self.settings.subject
+            if self.settings.mtls is not None:
+                names = context.auth_context().get("x509_subject_alternative_name", ())
+                if b"spiffe://unibio.mock/biometric-service" in names:
+                    subject = "biometric-service"
+                elif (
+                    b"spiffe://unibio.mock/biometric-engine-probe" in names
+                    and handler_call_details.method == "/unibio.engine.v1.BiometricEngine/GetModelInfo"
+                ):
+                    subject = "biometric-engine-probe"
+                else:
+                    context.abort(grpc.StatusCode.PERMISSION_DENIED, "TLS peer is not authorized")
             values = [value for key, value in metadata if key == "authorization"]
             if len(values) != 1 or not values[0].startswith("Bearer "):
                 context.abort(grpc.StatusCode.UNAUTHENTICATED, "Service identity is required")
@@ -39,7 +51,7 @@ class ServiceIdentityInterceptor(grpc.ServerInterceptor):
                     raise jwt.InvalidTokenError()
             except (jwt.InvalidTokenError, TypeError, ValueError):
                 context.abort(grpc.StatusCode.UNAUTHENTICATED, "Service identity is invalid")
-            if claims["sub"] != self.settings.subject:
+            if claims["sub"] != subject:
                 context.abort(grpc.StatusCode.PERMISSION_DENIED, "Service is not authorized")
             remaining = context.time_remaining()
             if remaining is None or remaining > 30:

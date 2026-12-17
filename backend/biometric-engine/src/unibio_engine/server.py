@@ -15,7 +15,11 @@ from unibio_engine.synthetic import SyntheticModel
 
 
 def create_server(settings: Settings) -> grpc.Server:
-    model = OpenCvModel(settings.model_dir) if settings.provider == "opencv" else SyntheticModel()
+    model = (
+        OpenCvModel(settings.model_dir, pad_enabled=settings.pad_provider == "minifasnet")
+        if settings.provider == "opencv"
+        else SyntheticModel()
+    )
     pipeline = Pipeline(model)
     server = grpc.server(
         ThreadPoolExecutor(max_workers=settings.workers, thread_name_prefix="engine"),
@@ -31,11 +35,21 @@ def create_server(settings: Settings) -> grpc.Server:
     return server
 
 
+def bind_server(server: grpc.Server, settings: Settings) -> int:
+    if settings.mtls is None:
+        return server.add_insecure_port(settings.bind_address)
+    material = settings.mtls
+    credentials = grpc.ssl_server_credentials(
+        [(material.key, material.certificate)], root_certificates=material.ca, require_client_auth=True
+    )
+    return server.add_secure_port(settings.bind_address, credentials)
+
+
 def main() -> None:
     logging.basicConfig(level=logging.INFO, format="%(levelname)s %(name)s %(message)s")
     settings = Settings.from_env()
     server = create_server(settings)
-    if server.add_insecure_port(settings.bind_address) == 0:
+    if bind_server(server, settings) == 0:
         raise RuntimeError("Engine could not bind its private gRPC port")
     shutdown = threading.Event()
     for signum in (signal.SIGTERM, signal.SIGINT):

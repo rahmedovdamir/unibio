@@ -1,7 +1,9 @@
 import io
+import runpy
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
 
 import grpc
 import jwt
@@ -10,9 +12,9 @@ from PIL import Image
 
 from com.unibio.engine.v1 import biometric_engine_pb2 as pb
 from com.unibio.engine.v1 import biometric_engine_pb2_grpc as rpc
-from unibio_engine.config import Settings
+from unibio_engine.config import MtlsMaterial, Settings
 from unibio_engine.pipeline import MAX_REQUEST_BYTES, Pipeline
-from unibio_engine.server import create_server
+from unibio_engine.server import bind_server, create_server
 from unibio_engine.synthetic import DIMENSION, MODEL_VERSION, PAD_MODEL_VERSION, fixture_png
 
 KEY = b"engine-test-signing-key-only-32-bytes"
@@ -55,6 +57,47 @@ def status(expected, action):
 
 def extract_request(subject=0):
     return pb.ExtractRequest(image=fixture_png(subject), model_version=MODEL_VERSION)
+
+
+def test_mtls_requires_trusted_certificate_and_correct_peer_name(tmp_path):
+    module = runpy.run_path(str(Path(__file__).resolve().parents[3] / "tools" / "dev_engine_mtls.py"))
+    trusted, foreign = tmp_path / "trusted", tmp_path / "foreign"
+    module["issue"](trusted, test_peers=True)
+    module["issue"](foreign)
+    ca = (trusted / "ca.crt").read_bytes()
+    material = MtlsMaterial(ca, (trusted / "engine.crt").read_bytes(), (trusted / "engine.key").read_bytes())
+    settings = Settings(signing_key=KEY, provider="synthetic", bind_address="127.0.0.1:0", mtls=material)
+    server = create_server(settings)
+    host = f"127.0.0.1:{bind_server(server, settings)}"
+    server.start()
+    try:
+        def channel(root, name, expected_ca=ca):
+            creds = grpc.ssl_channel_credentials(
+                expected_ca, (root / f"{name}.key").read_bytes(), (root / f"{name}.crt").read_bytes()
+            )
+            return grpc.secure_channel(host, creds)
+
+        with channel(trusted, "client") as connected:
+            stub = rpc.BiometricEngineStub(connected)
+            assert call(stub.GetModelInfo, pb.GetModelInfoRequest()).ready
+        with channel(trusted, "other") as connected:
+            status(grpc.StatusCode.PERMISSION_DENIED,
+                   lambda: call(rpc.BiometricEngineStub(connected).GetModelInfo, pb.GetModelInfoRequest()))
+        with channel(trusted, "probe") as connected:
+            probe_stub = rpc.BiometricEngineStub(connected)
+            assert call(probe_stub.GetModelInfo, pb.GetModelInfoRequest(), auth(sub="biometric-engine-probe")).ready
+            status(grpc.StatusCode.PERMISSION_DENIED, lambda: call(probe_stub.Extract, extract_request()))
+        with channel(foreign, "client") as connected:
+            status(grpc.StatusCode.UNAVAILABLE,
+                   lambda: call(rpc.BiometricEngineStub(connected).GetModelInfo, pb.GetModelInfoRequest()))
+        with channel(trusted, "client", (foreign / "ca.crt").read_bytes()) as connected:
+            status(grpc.StatusCode.UNAVAILABLE,
+                   lambda: call(rpc.BiometricEngineStub(connected).GetModelInfo, pb.GetModelInfoRequest()))
+        with grpc.insecure_channel(host) as connected:
+            status(grpc.StatusCode.UNAVAILABLE,
+                   lambda: call(rpc.BiometricEngineStub(connected).GetModelInfo, pb.GetModelInfoRequest()))
+    finally:
+        server.stop(grace=0).wait(timeout=3)
 
 
 def test_full_synthetic_rpc_pipeline_returns_explicit_mock_source(client):

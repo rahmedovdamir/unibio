@@ -1,0 +1,9 @@
+{
+  "filename": "MiniFASNetV2.onnx",
+  "size_bytes": 1743581,
+  "sha256": "b32929adc2d9c34b9486f8c4c7bc97c1b69bc0ea9befefc380e4faae4e463907",
+  "url": "https://github.com/yakhyo/face-anti-spoofing/releases/download/weights/MiniFASNetV2.onnx",
+  "license": "Apache-2.0",
+  "source": "https://github.com/yakhyo/face-anti-spoofing",
+  "calibrated": false
+}
