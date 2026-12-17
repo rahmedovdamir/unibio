@@ -12,7 +12,24 @@
 - `backend/shared` — версионированные protobuf-контракты внутренних gRPC API.
 - `ARCHITECTURE.md` — целевая архитектура платформы.
 
-Реальный SSO/MFA/Pulse, источник фото СДО, production consent/PAD, renewal, расписание, outbox/batch и frontend пока не реализованы. Реальные запросы к МИРЭА по умолчанию отключены.
+Реальный SSO/MFA/Pulse, источник фото СДО, production consent/PAD, реальное расписание, реальный batch-импорт, outbox других сервисов и frontend пока не реализованы.
+Опциональные mock batch-worker и Kafka outbox/inbox доступны в Biometric. Реальные запросы к МИРЭА по умолчанию отключены.
+
+Вход MOCK проходит через отдельный `BindExternalSession` до выдачи локальной сессии.
+При потере ответа после MFA есть `POST /api/v1/auth/mirea/resume` без кода.
+[Контракт Identity](contracts/openapi/identity-service.json) и [условия обновления](backend/identity-service/README.md).
+GetMeInfo проверен только на синтетических ответах, а не с университетским аккаунтом.
+Быстрая локальная проверка входа: `python3 tools/mock_auth_check.py --restart`.
+[Команды подготовки и ограничения](backend/identity-service/README.md#контрольная-проверка-без-docker-и-pulse).
+
+Актуальный статус, проверки и блокеры: [BACKEND_STATUS.md](BACKEND_STATUS.md).
+
+## Студенческий кабинет
+
+Готовый React/Vite интерфейс находится в [frontend/](frontend/README.md). Его
+HTTPS MOCK-запуск входит в Compose overlay ниже (порт 8443). Production сборка
+не содержит тестовых секретов/кадров и оставляет настоящий университетский
+вход отключённым. Подробные команды и браузерные проверки в README фронтенда.
 
 ## Локальная проверка
 
@@ -26,6 +43,25 @@ cd ../mirea-integration-service
 cd ../..
 docker compose config --quiet
 ```
+
+## Локальный HTTPS mock-контур
+
+Тестовые сертификаты не добавляются в Git и не меняют системное доверие:
+
+```bash
+sh tools/local_tls.sh
+ENGINE_PROVIDER=synthetic docker compose --env-file .env.example \
+  -f docker-compose.yaml -f docker-compose.https.yaml --profile biometric up --build
+curl --cacert infrastructure/https/dev-certs/ca.crt https://localhost:8443/api/v1/auth/session
+```
+
+Этот профиль не публикует порты Java/БД напрямую. У REST один loopback origin
+https://localhost:8443, прежние Secure/HttpOnly/SameSite cookies и CSRF. Для ротации
+тестового сертификата используйте новый каталог выдачи, замените локальный mount
+с новым публичным CA и перезапустите proxy. Сертификаты рассчитаны на 7 дней.
+Для Verification и Biometric→Engine можно проверить обязательный взаимный TLS в отдельном
+локальном процессе: `python3 tools/mock_e2e.py --engine-mtls --verification-mtls`. Другие внутренние
+каналы, production CA и KMS остаются отдельной работой.
 
 ## Запуск mock-контура
 
@@ -56,7 +92,7 @@ Mock login (через REST, все POST требуют CSRF):
 6. `/auth/session`, `/me` и logout используют только серверную сессию.
 
 Формат запросов: [Identity README](backend/identity-service/README.md).
-Регистрация биометрического тестового профиля и оставшаяся работа: [Biometric Service](backend/biometric-service/README.md).
+Синтетическая регистрация, безопасная перерегистрация и оставшаяся работа: [Biometric Service](backend/biometric-service/README.md).
 
 Cookie имеет `Secure`, поэтому для стенда за reverse proxy нужен HTTPS. Не отключайте флаги cookie ради локального запуска и не переносите токен в `localStorage`.
 

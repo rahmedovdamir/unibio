@@ -110,7 +110,7 @@ Nginx выполняет TLS termination, маршрутизацию, огран
 
 Bounded Context: Identity & Access. Агрегаты `User`, `ExternalAccountLink`, `Session`, `RegisteredClient`.
 
-- Приём логина, пароля и кода 2FA от фронтенда UniBio и передача в Integration без сохранения секретов; сопоставление проверенного идентификатора `(issuer, external_subject)` с внутренним UUID.
+- Запуск официального входа через браузер после согласования; в MOCK — приём только тестовых credentials. Сопоставление проверенного идентификатора `(issuer, external_subject)` с внутренним UUID.
 - Локальная сессия: cookie `__Host-unibio` с Secure, HttpOnly, SameSite=Lax, Path=/; CSRF-защита для изменяющих операций. Длительность и продление по политике.
 - Внутренние короткоживущие assertions для передачи идентичности сервисам, подпись, audience, issuer и срок; пользовательские полномочия не подменяют service identity.
 - Роли STUDENT, SUPPORT, ADMIN, SECURITY_AUDITOR; администратор не получает автоматически доступ к биометрии. Повторное подтверждение для чувствительных операций.
@@ -121,7 +121,7 @@ Bounded Context: Identity & Access. Агрегаты `User`, `ExternalAccountLin
 
 Bounded Context: University Integration. Агрегаты `ExternalSession`, `LoginAttempt`, `UpstreamOperation`.
 
-- Единственная точка взаимодействия с Pulse и университетским SSO: серверный вход по логину/паролю, обработка MFA challenge и подтверждающего кода из формы UniBio.
+- Единственная граница внешнего протокола: согласованный browser redirect и проверка подтверждённого результата входа, без сбора пароля/OTP. В текущем коде только синтетический MOCK.
 - Внешние токены/сессии принадлежат конкретному пользователю, шифруются и не выходят в другие сервисы или браузер. Refresh сериализуется по аккаунту; при отзыве/истечении требуется вход.
 - Профиль, расписание и доступное фото запрашиваются через разрешённые методы. Отсутствие фото — штатный сценарий.
 - Принимает команды отметки только от Attendance с действительным серверным разрешением, связанным с текущей операцией. Самостоятельной публичной ручки отметки нет.
@@ -538,37 +538,29 @@ Job states: `QUEUED → RUNNING → COMPLETED | NEEDS_REENROLLMENT | RETRY_WAIT 
 
 ### 7.1. Вход через аккаунт РТУ МИРЭА
 
-```mermaid
-sequenceDiagram
-    participant F as Frontend
-    participant ID as Identity Service
-    participant I as Integration Service
-    participant S as University SSO
-    F->>F: Review documents and give account data consent if required
-    F->>ID: Submit university login + password + consent reference over HTTPS
-    ID->>I: Start login with browser-bound attempt
-    I->>S: Login through university SSO protocol
-    S-->>I: MFA challenge
-    I-->>ID: CHALLENGE_REQUIRED + opaque challenge reference
-    ID-->>F: Show confirmation code form
-    F->>ID: Submit confirmation code + challenge reference
-    ID->>I: Complete MFA for bound login attempt
-    I->>S: Submit confirmation code
-    S-->>I: Authenticated session
-    I->>S: Token exchange / Pulse session bootstrap / profile
-    S-->>I: Verified identity + authorized Pulse session
-    I->>I: Encrypt external session, bind to account
-    I-->>ID: Verified external subject + link reference
-    ID->>ID: Upsert local user, bind external session to internal UUID
-    ID->>ID: Rotate local session
-    ID-->>F: Secure local session cookie
-```
+Выбран серверный Pulse login flow внутри Java Integration Service. Пользователь вводит
+логин, пароль и при необходимости MFA в HTTPS-интерфейсе UniBio. Identity передаёт
+данные в Integration по внутреннему API. Пароль и код используются в текущем запросе.
 
-Пользователь входит через форму на фронтенде UniBio: вводит университетский логин и пароль, затем подтверждающий код двухфакторной аутентификации. При отсутствии запроса MFA со стороны университета вход завершается без шага ввода кода. Переход на университетскую страницу для ввода учётных данных не требуется. Frontend передаёт данные по HTTPS в Identity, который проверяет привязку попытки к браузеру и передаёт их по защищённому внутреннему gRPC в Integration. Только Integration выполняет запросы к университетскому SSO и Pulse; Identity не реализует внешний протокол.
+Integration начинает вход через `/api/auth/login` Pulse, сохраняет cookies попытки,
+отправляет форму SSO и завершает callback самого Pulse `/api/mireaauth`.
+PAR, PKCE и обмен кода выполняет Pulse. Его callback сохраняется без подмены.
+После входа Integration вызывает `UserService/GetMeInfo` и использует
+`authorized.user.userId` вместе с namespace `urn:unibio:provider:pulse`.
+Identity связывает эту пару с UUID UniBio. После идемпотентной привязки зашифрованной
+внешней сессии к UUID браузер получает локальную Secure/HttpOnly cookie.
 
-Integration реализует серверный поток по образцу `muskhnv/pymirea` и `go-mirea/auth`: login, MFA challenge, подтверждение OTP, обмен кода на токены с PKCE там, где он используется upstream, и получение cookies сессии Pulse. `go-mirea/session` служит ориентиром для использования готовой сессии при отметке посещаемости. Университетские redirects и callbacks, необходимые протоколу, обрабатываются внутри Integration с проверкой допустимых адресов и параметров корреляции. Поддерживаем состояния `CHALLENGE_REQUIRED` / `REQUIRED_ACTION` / `AUTHENTICATED` / `FAILED`; неподдерживаемое required action возвращает явную ошибку, а не успешный вход.
+Контекст MFA хранится зашифрованно с TTL, привязкой к браузеру и лимитом попыток.
+Состояния входа — `CHALLENGE_REQUIRED`, `REQUIRED_ACTION`, `AUTHENTICATED`, `FAILED`.
+Обязательные действия SSO требуют участия пользователя. Профиль GetMeInfo не доказывает
+свежий MFA для биометрического step-up. Email, логин и имя не используются как ключ.
 
-Пароль и OTP обрабатываются только на время соответствующего запроса: не сохраняются в БД, Redis, Kafka, логах, трассировках или браузерных хранилищах; поля формы очищаются после отправки. Данные продолжения MFA (cookies, hidden fields, PKCE verifier) остаются в Integration в короткоживущем защищённом серверном состоянии. Браузер получает только непрозрачную ссылку на challenge, связанную с попыткой входа и браузерной сессией; действуют TTL, ограничение числа попыток и защита от повторного использования после успешного подтверждения. Login и MFA endpoints защищены от CSRF и перебора, тела запросов исключены из журналирования на proxy и в сервисах. После подтверждённого входа внешняя сессия шифруется в Integration и связывается с внутренним UUID через проверенный `(issuer, external_subject)`; браузер получает только локальную cookie UniBio.
+Режим входа задаётся `MIREA_AUTH_MODE=mock|pulse` независимо от режима операций
+`MIREA_INTEGRATION_MODE`. Сквозной синтетический прогон выполняется командой
+`python3 tools/pulse_auth_check.py`. Ручная проверка разрешённого аккаунта и условия
+подключения описаны в [PULSE_AUTH.md](backend/mirea-integration-service/PULSE_AUTH.md).
+Вход на реальном аккаунте ещё требует ручной проверки. Фото и биометрия подключаются
+отдельными сценариями с соответствующими согласиями.
 
 ### 7.2. Первичная регистрация из фото СДО и подтверждение через камеру
 
@@ -919,7 +911,7 @@ Identity фиксирует согласие для входа и обработ
 
 | Угроза | Мера |
 |---|---|
-| Подмена учётной записи / phishing | Форма входа на домене UniBio по HTTPS, серверная проверка университетской идентичности, MFA, привязка challenge к браузеру, CSRF и rate limiting; пароль/OTP не сохраняются |
+| Подмена учётной записи / phishing | Для настоящего входа — официальная страница провайдера, зарегистрированный callback и подтверждённая идентичность. Для MOCK — browser binding, CSRF, rate limiting; только синтетические значения |
 | Кража сессии | Secure HttpOnly cookies, CSRF, rotation, TTL, revocation |
 | IDOR/BOLA | Subject ownership и scope на каждом endpoint |
 | Утечка БД | Envelope encryption, отдельный KMS, least privilege, encrypted backups |
