@@ -1,5 +1,4 @@
-import { useCallback, useState } from 'react';
-import { api } from '../../services/api.js';
+import { useCallback, useEffect, useState } from 'react';
 import { dayLabel, dayMoscow, eventTime, monday, shiftDay } from '../../services/dates.js';
 import { ActionButton, Empty, Icon, PageTitle, Panel, Skeleton, ErrorNotice } from '../../components/index.js';
 import { useLoad } from '../../services/requestHooks.js';
@@ -13,15 +12,37 @@ function LessonList({ lessons }) {
   </li>)}</ul>;
 }
 
-export function Agenda() {
+function DayPanel({ selected, cache }) {
+  const [revision, update] = useState(0);
+  const refresh = () => update(n => n + 1);
+  const loader = useCallback(() => cache.load(selected, revision > 0), [cache, selected, revision]);
+  const day = useLoad(loader);
+  const lessons = day.data?.lessons || [];
+  return <Panel title={dayLabel(selected)} icon="clock" intro="Занятия">
+    {day.loading ? <Skeleton /> : day.error ? <ErrorNotice error={day.error} />
+      : <LessonList lessons={lessons.filter(lesson => dayMoscow(lesson.startsAt) === selected)} />}
+    <ActionButton className="secondary" icon="refresh" disabled={day.loading} onClick={refresh}>Обновить</ActionButton>
+  </Panel>;
+}
+
+export function Agenda({ cache }) {
   const today = dayMoscow();
   const [selected, setSelected] = useState(today);
   const start = monday(selected);
   const end = shiftDay(start, 6);
-  const loader = useCallback(signal => api.schedule(start, end, signal), [start, end]);
-  const week = useLoad(loader);
   const dates = Array.from({ length: 7 }, (_, index) => shiftDay(start, index));
-  const lessons = week.data?.source === 'PULSE' ? (week.data.lessons || []) : [];
+  useEffect(() => {
+    let stopped = false;
+    const queue = Array.from({ length: 7 }, (_, index) => shiftDay(start, index)).filter(date => date !== selected);
+    // Отдельные запросы позволяют показать выбранный день, даже если соседний недоступен.
+    async function preload() {
+      while (!stopped && queue.length) {
+        try { await cache.load(queue.shift()); } catch { /* Повторим при выборе даты. */ }
+      }
+    }
+    const timer = setTimeout(() => { preload(); preload(); }, 250);
+    return () => { stopped = true; clearTimeout(timer); };
+  }, [start, selected, cache]);
   return <>
     <PageTitle crumb="Студенческий кабинет" title="Расписание" description="Занятия на выбранный день. Время московское." />
     <div className="split agenda-grid">
@@ -38,11 +59,7 @@ export function Agenda() {
         </button>)}</div>
         <ActionButton className="secondary" icon="calendar" onClick={() => setSelected(today)}>Сегодня</ActionButton>
       </Panel>
-      <Panel title={dayLabel(selected)} icon="clock" intro="Занятия">
-        {week.loading ? <Skeleton /> : week.error || (week.data && week.data.source !== 'PULSE')
-          ? <><ErrorNotice error={week.error || 'DEPENDENCY_UNAVAILABLE'} /><ActionButton className="secondary" onClick={week.refresh}>Обновить</ActionButton></>
-          : <LessonList lessons={lessons.filter(lesson => dayMoscow(lesson.startsAt) === selected)} />}
-      </Panel>
+      <DayPanel key={selected} selected={selected} cache={cache} />
     </div>
   </>;
 }

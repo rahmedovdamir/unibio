@@ -37,3 +37,9 @@
 .code-field span[aria-hidden]:not(:empty) { background: var(--accent-soft); color: var(--blue); border-color: #9fbdf4; }
 .code-field:focus-within span.current { border-color: var(--primary); box-shadow: 0 0 0 3px #3064dd21; background: white; }
 .code-field input[aria-invalid="true"] ~ span { border-color: var(--bad); background: var(--bad-bg); box-shadow: none; }
+
+.step-up .auth-field input, .step-up .code-field span[aria-hidden] {
+  background: var(--canvas); color: var(--ink); border-color: var(--rail);
+}
+.step-up .code-field:focus-within span.current { background: var(--accent-soft); border-color: var(--primary); }
+.step-up .code-field input[aria-invalid="true"] ~ span { border-color: var(--bad); }

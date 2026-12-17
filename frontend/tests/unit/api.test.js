@@ -91,3 +91,21 @@ test('при потере ответа на отметку статус чита
   const root = '/api/v1/attendance/attempts';
   assert.deepEqual(calls, [[root, 'POST'], [root + '/' + id + '/confirm', 'POST'], [root + '/' + id, 'GET']]);
 });
+
+test('расписание объединяет запросы, обновляется вручную и не кэширует ошибки', async () => {
+  const { scheduleCache } = await import('../../src/features/schedule/cache.js');
+  const cache = scheduleCache();
+  let calls = 0;
+  stub(() => {
+    calls += 1;
+    return calls === 2 ? respond({ code: 'DEPENDENCY_UNAVAILABLE' }, 503) : respond({ source: 'PULSE', lessons: [] });
+  });
+  const date = '2026-12-19';
+  await Promise.all([cache.load(date), cache.load(date)]);
+  await cache.load(date);
+  assert.equal(calls, 1);
+  await assert.rejects(cache.load(date, true), { status: 503 });
+  await cache.load(date);
+  assert.equal(calls, 3);
+  cache.close();
+});

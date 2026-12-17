@@ -2,7 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { api, isId, operationKey } from '../../services/api.js';
 import { past } from '../../services/dates.js';
 import { useMutation } from '../../services/requestHooks.js';
-import { ActionButton, ErrorNotice, Notice, PageTitle, Panel, RouteLink, Skeleton } from '../../components/index.js';
+import { ActionButton, ErrorNotice, Icon, Notice, PageTitle, Panel, RouteLink, Skeleton } from '../../components/index.js';
 import { Camera } from '../camera/Camera.jsx';
 
 export function Scan({ profile, go, recent, remember }) {
@@ -29,7 +29,7 @@ export function Scan({ profile, go, recent, remember }) {
     try {
       const data = await api.startAttempt(qr, operationKey(), signal);
       if (signal.aborted) return;
-      if (data.source !== 'PULSE' || !isId(data.attempt_id) || data.status !== 'WAITING_BIOMETRIC'
+      if (data.source !== (qr === 'UNIBIO-DEMO-LECTURE-01' ? 'DEMO' : 'PULSE') || !isId(data.attempt_id) || data.status !== 'WAITING_BIOMETRIC'
         || !isId(data.verification_id) || !data.challenge || !Number.isFinite(Date.parse(data.expires_at))) {
         setError('DEPENDENCY_UNAVAILABLE');
         return;
@@ -64,7 +64,7 @@ export function Scan({ profile, go, recent, remember }) {
         setError('CHALLENGE_EXPIRED');
         return;
       }
-      setPhase('Отправляем отметку в Пульс…');
+      setPhase(attempt.source === 'DEMO' ? 'Подтверждаем демо-отметку…' : 'Отправляем отметку в Пульс…');
       remember(operation);
       // После отправки читаем только состояние попытки, даже если ответ потерян.
       try {
@@ -83,17 +83,22 @@ export function Scan({ profile, go, recent, remember }) {
       <ErrorNotice error={profile.error} />
       <p>Проверьте согласие на обработку биометрии и завершите регистрацию профиля.</p>
       <RouteLink to="/profile" go={go} className="button">Открыть биометрию</RouteLink>
-    </Panel> : <Panel title={attempt ? 'Подтвердите личность' : 'Сканируйте QR занятия'}
+    </Panel> : <Panel className="attendance-scan" title={attempt ? 'Подтвердите личность' : 'Сканируйте QR занятия'}
       icon={attempt ? 'shield' : 'scan'} intro={attempt ? 'Шаг 2 из 2' : 'Шаг 1 из 2'}>
-      {busy ? <p role="status"><span className="spinner" /> {phase}</p> : attempt ? <>
+      {busy ? <div className="attendance-progress" role="status">
+        <span className="attendance-ring"><Icon name={attempt ? 'shield' : 'scan'} size={30} /></span>
+        <strong key={phase}>{phase}</strong>
+      </div> : attempt ? <>
         {seconds > 0 ? <>
-          <p>Осталось {seconds} с. После успешной проверки трёх кадров UniBio отправит отметку в Пульс.</p>
-          <Camera key={attempt.attempt_id} onCapture={finish} expiresAt={attempt.expires_at} captureLabel="Подтвердить лицо и отметиться" />
+          <p>Осталось {seconds} с. {attempt.source === 'DEMO'
+            ? 'Демо-лекция · Архитектура программных систем. Отметка останется в UniBio.'
+            : 'После успешной проверки трёх кадров UniBio отправит отметку в Пульс.'}</p>
+          <Camera autoCapture autoStart={!error} key={attempt.attempt_id} onCapture={finish} expiresAt={attempt.expires_at} captureLabel="Снять вручную и отметиться" />
         </> : <Notice kind="warning">Время проверки истекло. Отсканируйте актуальный код занятия.</Notice>}
         <ActionButton className="secondary" onClick={() => { setAttempt(null); setError(null); }}>Сканировать заново</ActionButton>
       </> : <>
-        <p className="muted">Наведите камеру на код преподавателя. Для отправки отметки потребуется подтверждение по лицу.</p>
-        <Camera scanner onCode={start} />
+        <p className="muted">Наведите камеру на QR-код. Затем поместите лицо в овал. Съёмка и отметка при совпадении лица произойдут автоматически.</p>
+        <Camera scanner autoStart={!error} onCode={start} />
       </>}
       <ErrorNotice error={error} />
     </Panel>}

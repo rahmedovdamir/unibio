@@ -21,6 +21,10 @@ import com.unibio.identity.application.port.out.UniversityIdentityPort.LoginStat
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import com.unibio.identity.application.model.AuthenticatedUser;
+import com.unibio.identity.application.port.out.LocalSessionRepository;
+import com.unibio.identity.domain.model.LocalSession;
+import com.unibio.identity.domain.model.IdentitySource;
 import java.time.Instant;
 
 import static com.unibio.identity.domain.exception.LoginAttemptValidationException.Reason.BROWSER_BINDING_MISMATCH;
@@ -30,6 +34,7 @@ import static com.unibio.identity.domain.exception.LoginAttemptValidationExcepti
 @RequiredArgsConstructor
 public class CredentialMireaLoginService implements CredentialMireaLoginUseCase {
     private static final String LOGIN_CONTEXT = "urn:unibio:credential-login";
+    private final LocalSessionRepository localSessions;
     private final LoginAttemptRepository attempts;
     private final AccountConsentRepository consents;
     private final UniversityIdentityPort university;
@@ -78,7 +83,8 @@ public class CredentialMireaLoginService implements CredentialMireaLoginUseCase 
         transactions.executeWithoutResult(tx -> requireChallenge(hash, browser));
         // Ни вызов MFA, ни bind не удерживают транзакцию Identity.
         CredentialResult result = university.completeMfa(reference, browser, code);
-        Instant verifiedAt = result.verifiedMockMfa() ? clock.instant() : null;
+        Instant verifiedAt = result.verifiedMockMfa() || (result.identity() != null
+                && result.identity().source() == IdentitySource.PULSE) ? clock.instant() : null;
         return switch (result.status()) {
             case FAILED, REQUIRED_ACTION -> {
                 transactions.executeWithoutResult(tx -> attempts.save(
@@ -100,6 +106,49 @@ public class CredentialMireaLoginService implements CredentialMireaLoginUseCase 
         };
     }
 
+    private String stepUpBinding(AuthenticatedUser actor) {
+        return hashes.hash("step-up:" + actor.session().tokenHash());
+    }
+
+    @Override
+    public LoginResponse startStepUp(AuthenticatedUser actor, String login, String password) {
+        if (login == null || login.isBlank() || login.length() > 200
+                || password == null || password.isBlank() || password.length() > 1024) {
+            throw new IllegalArgumentException("Invalid credentials");
+        }
+        String reference = tokens.generate();
+        var result = university.login(reference, stepUpBinding(actor), login, password);
+        if (result.status() != LoginStatus.CHALLENGE_REQUIRED) {
+            return new LoginResponse("FAILED", null, null, null, null);
+        }
+        return challenge(reference, null, result.expiresAt());
+    }
+
+    @Override
+    public LoginResponse verifyStepUp(AuthenticatedUser actor, String reference, String code) {
+        String binding = stepUpBinding(actor);
+        validate(reference, binding);
+        if (code == null || !code.matches("[0-9]{6}")) throw new IllegalArgumentException("Invalid MFA code");
+        var result = university.completeMfa(reference, binding, code);
+        if (result.status() == LoginStatus.CHALLENGE_REQUIRED) return challenge(reference, null, result.expiresAt());
+        var account = actor.externalAccount();
+        var identity = result.identity();
+        if (result.status() != LoginStatus.AUTHENTICATED || identity == null || identity.source() != IdentitySource.PULSE
+                || !account.issuer().equals(identity.issuer()) || !account.externalSubject().equals(identity.externalSubject())) {
+            return new LoginResponse("FAILED", null, null, null, null);
+        }
+        // После сетевого вызова повторно проверяем сеанс под блокировкой, не продлевая его.
+        return transactions.execute(tx -> {
+            var session = localSessions.findAllByUserIdForUpdate(actor.user().id()).stream()
+                    .filter(item -> item.tokenHash().equals(actor.session().tokenHash()))
+                    .findFirst().orElseThrow(ExternalAuthenticationException::new);
+            Instant now = clock.instant();
+            if (!session.isUsableAt(now) || !now.isBefore(result.expiresAt())) throw new ExternalAuthenticationException();
+            localSessions.save(LocalSession.issue(session.tokenHash(), session.userId(), session.expiresAt(), now));
+            return new LoginResponse("VERIFIED", null, null, null, session.expiresAt());
+        });
+    }
+
     @Override
     public LoginResponse resume(String reference, String binding) {
         validate(reference, binding);
@@ -119,7 +168,7 @@ public class CredentialMireaLoginService implements CredentialMireaLoginUseCase 
         if (result.status() == LoginStatus.CHALLENGE_REQUIRED) return null;
         if (result.status() != LoginStatus.AUTHENTICATED || result.pendingReference() == null
                 || result.identity() == null || result.profile() == null
-                || result.verifiedMockMfa() != (verifiedAt != null)) throw new ExternalAuthenticationException();
+                || (result.identity().source() != IdentitySource.PULSE && result.verifiedMockMfa() != (verifiedAt != null))) throw new ExternalAuthenticationException();
         Instant until = earlier(attempt.expiresAt(), result.expiresAt());
         var identity = result.identity();
         long generation = bindings.reserve(identity.issuer(), identity.externalSubject());

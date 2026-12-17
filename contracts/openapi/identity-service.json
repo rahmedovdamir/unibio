@@ -3,7 +3,7 @@
   "info": {
     "title": "UniBio Identity",
     "version": "1.0.0",
-    "description": "Только синтетические данные. Сначала GET /auth/session. Каждый POST требует XSRF-TOKEN и совпадающий X-XSRF-TOKEN. Нельзя вводить реальные университетские пароли и коды."
+    "description": "Сначала GET /auth/session. Каждый POST требует XSRF-TOKEN и совпадающий X-XSRF-TOKEN. Для повторного подтверждения используйте текущий сеанс и тот же аккаунт МИРЭА."
   },
   "servers": [
     {
@@ -67,9 +67,40 @@
         }
       }
     },
+    "/auth/step-up": {
+      "post": {
+        "summary": "Запросить код МИРЭА для текущего сеанса",
+        "security": [{"Session": [], "XsrfCookie": [], "XsrfHeader": []}],
+        "requestBody": {
+          "required": true,
+          "content": {"application/json": {"schema": {
+            "type": "object", "required": ["login", "password"],
+            "properties": {
+              "login": {"type": "string", "maxLength": 200},
+              "password": {"type": "string", "maxLength": 1024, "writeOnly": true}
+            }
+          }}}
+        },
+        "responses": {
+          "200": {"description": "CHALLENGE_REQUIRED или FAILED", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StepUpResult"}}}},
+          "default": {"description": "Ошибка при запросе кода"}
+        }
+      }
+    },
+    "/auth/step-up/mfa": {
+      "post": {
+        "summary": "Подтвердить текущий аккаунт без замены сеанса",
+        "security": [{"Session": [], "XsrfCookie": [], "XsrfHeader": []}],
+        "requestBody": {"required": true, "content": {"application/json": {"schema": {"$ref": "#/components/schemas/MfaRequest"}}}},
+        "responses": {
+          "200": {"description": "Результат проверки", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/StepUpResult"}}}},
+          "default": {"description": "Ошибка проверки"}
+        }
+      }
+    },
     "/auth/mirea/login": {
       "post": {
-        "summary": "Начать синтетический вход",
+        "summary": "Начать вход через МИРЭА",
         "security": [
           {
             "XsrfCookie": [],
@@ -369,6 +400,15 @@
             "type": "string",
             "pattern": "^[A-Za-z0-9_-]{43}$"
           }
+        }
+      },
+      "StepUpResult": {
+        "type": "object",
+        "required": ["status"],
+        "properties": {
+          "status": {"enum": ["CHALLENGE_REQUIRED", "VERIFIED", "FAILED"]},
+          "challengeReference": {"type": ["string", "null"]},
+          "expiresAt": {"type": ["string", "null"], "format": "date-time"}
         }
       },
       "LoginResult": {

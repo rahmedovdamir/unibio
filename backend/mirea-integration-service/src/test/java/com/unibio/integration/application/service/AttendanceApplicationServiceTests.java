@@ -65,6 +65,19 @@ class AttendanceApplicationServiceTests {
     }
 
     @Test
+    void demoRequiresAuthorizationAndNeverCallsPulse() {
+        var command = new SubmitAttendanceCommand(UUID.randomUUID(), UUID.randomUUID(), AttendanceQrValidationService.DEMO_QR);
+        when(operations.start(any())).thenReturn(true);
+        when(operations.complete(any())).thenAnswer(call -> call.getArgument(0));
+        when(authorization.authorize(any())).thenReturn(Decision.AUTHORIZED);
+        var result = service.submit(command, intent(command));
+        assertThat(result.source()).isEqualTo(IntegrationSource.INTEGRATION);
+        assertThat(result.receipt()).isEqualTo(AttendanceQrValidationService.DEMO_QR);
+        verify(authorization).authorize(any());
+        verify(universityAttendance, never()).submit(any());
+    }
+
+    @Test
     void doesNotRepeatDispatchForExistingOperation() {
         SubmitAttendanceCommand command = command();
         UpstreamOperation existing = UpstreamOperation.dispatching(

@@ -33,7 +33,7 @@ public class AttendanceController {
     record AttemptView(UUID attemptId, String status, UUID verificationId, String challenge, Instant expiresAt,
                        String code, String receipt, Instant confirmedAt, String source) {
         static AttemptView of(Attempt a, String challenge, String source) {
-            return new AttemptView(a.id(), a.state(), a.verificationId(), challenge, a.expiresAt(), a.code(), a.receipt(), a.confirmedAt(), source);
+            return new AttemptView(a.id(), a.state(), a.verificationId(), challenge, a.expiresAt(), a.code(), a.receipt(), a.confirmedAt(), a.demo() ? "DEMO" : source);
         }
         @Override public String toString() { return "AttemptView[id=" + attemptId + ", status=" + status + "]"; }
     }

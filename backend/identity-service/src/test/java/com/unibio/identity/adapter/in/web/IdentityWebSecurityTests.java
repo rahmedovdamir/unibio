@@ -411,6 +411,35 @@ class IdentityWebSecurityTests extends AbstractIdentityComponentTest {
                 now.get().plusSeconds(3600));
     }
 
+    @Test
+    void pulseStepUpUpdatesOnlyCurrentSessionAfterMatchingMfa() throws Exception {
+        var pulse = new CredentialResult(LoginStatus.AUTHENTICATED, now.get().plusSeconds(420),
+                new VerifiedIdentity("urn:unibio:provider:pulse", "student", "credential-login", IdentitySource.PULSE),
+                new VerifiedProfile("Student", IdentitySource.PULSE), UUID.randomUUID(), false);
+        org.mockito.Mockito.doReturn(pulse).when(universityIdentity).completeMfa(anyString(), anyString(), eq("123456"));
+        var first = start();
+        var session = mfa(first, first.getResponse().getCookie(SessionCookieService.LOGIN_COOKIE), "123456")
+                .andExpect(status().isOk()).andReturn().getResponse().getCookie(SessionCookieService.SESSION_COOKIE);
+        String query = "SELECT mfa_verified_at FROM identity.local_sessions";
+        var initial = jdbcTemplate.queryForObject(query, java.sql.Timestamp.class).toInstant();
+        assertThat(initial).isEqualTo(now.get());
+        now.set(now.get().plusSeconds(301));
+        var challenge = mockMvc.perform(post("/api/v1/auth/step-up").secure(true).cookie(session).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(loginBody(false)))
+                .andExpect(status().isOk()).andReturn();
+        String reference = com.jayway.jsonpath.JsonPath.read(challenge.getResponse().getContentAsString(), "$.challengeReference");
+        var request = post("/api/v1/auth/step-up/mfa").secure(true).cookie(session).with(csrf())
+                .contentType(MediaType.APPLICATION_JSON).content(mapper.writeValueAsString(
+                        Map.of("challengeReference", reference, "code", "123456")));
+        org.mockito.Mockito.doReturn(authenticated(), pulse).when(universityIdentity)
+                .completeMfa(eq(reference), anyString(), eq("123456"));
+        mockMvc.perform(request).andExpect(jsonPath("$.status").value("FAILED"));
+        assertThat(jdbcTemplate.queryForObject(query, java.sql.Timestamp.class).toInstant()).isEqualTo(initial);
+        mockMvc.perform(request).andExpect(jsonPath("$.status").value("VERIFIED"));
+        assertThat(jdbcTemplate.queryForObject(query, java.sql.Timestamp.class).toInstant()).isEqualTo(now.get());
+        mockMvc.perform(get("/api/v1/me").secure(true).cookie(session)).andExpect(status().isOk());
+    }
+
     private CredentialResult authenticated() { return authenticated(false); }
 
     private CredentialResult authenticated(boolean mfa) {

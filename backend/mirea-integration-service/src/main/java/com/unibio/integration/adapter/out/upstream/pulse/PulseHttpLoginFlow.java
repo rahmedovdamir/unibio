@@ -94,13 +94,14 @@ public class PulseHttpLoginFlow implements PulseLoginFlow {
                 for (var info : result.getStudentLessonInfoList()) {
                     if (!info.hasLessonCompact()) throw new UniversityIdentityException();
                     var value = info.getLessonCompact();
-                    if (value.getIsPreview() || value.getWasAttemptedToBeDeleted()) continue;
+                    if (value.getWasAttemptedToBeDeleted()) continue;
                     var id = java.util.UUID.fromString(value.getId());
                     var start = Instant.ofEpochSecond(value.getStart().getSeconds(), value.getStart().getNanos())
                             .atOffset(java.time.ZoneOffset.ofHours(3));
                     var end = Instant.ofEpochSecond(value.getEnd().getSeconds(), value.getEnd().getNanos())
                             .atOffset(java.time.ZoneOffset.ofHours(3));
                     String title = value.getDiscipline().getTitle();
+                    if (value.getIsPreview() && !title.isBlank()) title += " · Предварительно";
                     if (!value.hasStart() || !value.hasEnd() || !end.isAfter(start) || !start.toLocalDate().equals(date)
                             || title.isBlank() || title.length() > 500) throw new UniversityIdentityException();
                     lessons.put(id, new com.unibio.integration.application.port.out.UniversitySchedulePort.Lesson(id, start, end, title));
@@ -284,7 +285,8 @@ public class PulseHttpLoginFlow implements PulseLoginFlow {
             validate(uri);
             if (++requests > requestLimit || !clock.instant().isBefore(deadline)) throw new UniversityIdentityException();
             Duration timeout = Duration.between(clock.instant(), deadline);
-            var builder = HttpRequest.newBuilder(uri).timeout(timeout.compareTo(Duration.ofSeconds(8)) < 0 ? timeout : Duration.ofSeconds(8))
+            boolean schedule = uri.getPath().endsWith("/GetAvailableLessonsOfVisitingLogs");
+            var builder = HttpRequest.newBuilder(uri).timeout(schedule ? timeout : timeout.compareTo(Duration.ofSeconds(8)) < 0 ? timeout : Duration.ofSeconds(8))
                     .header("Accept", "*/*");
             String cookie = jar.header(uri, clock.instant());
             if (!cookie.isEmpty()) builder.header("Cookie", cookie);
@@ -307,7 +309,8 @@ public class PulseHttpLoginFlow implements PulseLoginFlow {
                 response.headers().firstValue("location").ifPresent(value -> context.put("location", value));
                 return new Page(uri, response.statusCode(), response.headers().firstValue("content-type").orElse(""), response.body());
             } catch (ExecutionException | TimeoutException failure) {
-                LOG.warn("Pulse upstream request failed kind={}", failure.getClass().getSimpleName());
+                Throwable cause = failure.getCause() == null ? failure : failure.getCause();
+                LOG.warn("Pulse upstream request failed schedule={} kind={}", schedule, cause.getClass().getSimpleName());
                 pending.cancel(true); throw new UniversityIdentityException();
             } catch (InterruptedException stopped) {
                 pending.cancel(true); Thread.currentThread().interrupt(); throw new UniversityIdentityException();

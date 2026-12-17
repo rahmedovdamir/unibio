@@ -72,7 +72,7 @@ class PulseHttpLoginFlowTests {
                         var lesson = com.unibio.integration.adapter.out.upstream.pulse.wire.PulseLessonsWire.Lesson.newBuilder()
                                 .setId("00000000-0000-4000-8000-000000000001").setStart(stamp)
                                 .setEnd(stamp.toBuilder().setSeconds(stamp.getSeconds() + 5400))
-                                .setDiscipline(com.unibio.integration.adapter.out.upstream.pulse.wire.PulseLessonsWire.Discipline.newBuilder().setTitle("Fixture lesson"));
+                                .setIsPreview(true).setDiscipline(com.unibio.integration.adapter.out.upstream.pulse.wire.PulseLessonsWire.Discipline.newBuilder().setTitle("Fixture lesson"));
                         byte[] data = GrpcWebCodec.frame(com.unibio.integration.adapter.out.upstream.pulse.wire.PulseLessonsWire.Response.newBuilder().addStudentLessonInfo(com.unibio.integration.adapter.out.upstream.pulse.wire.PulseLessonsWire.StudentLesson.newBuilder().setLessonCompact(lesson)).build().toByteArray());
                         byte[] trailers = "grpc-status: 0\r\n".getBytes(StandardCharsets.US_ASCII);
                         byte[] reply = ByteBuffer.allocate(data.length + 5 + trailers.length).put(data).put((byte)128).putInt(trailers.length).put(trailers).array();
@@ -179,7 +179,7 @@ class PulseHttpLoginFlowTests {
         var lessons = flow().lessons(external, day, day);
         assertThat(lessons).hasSize(1);
         assertThat(lessons.getFirst().id().toString()).isEqualTo("00000000-0000-4000-8000-000000000001");
-        assertThat(lessons.getFirst().title()).isEqualTo("Fixture lesson");
+        assertThat(lessons.getFirst().title()).isEqualTo("Fixture lesson · Предварительно");
         assertThat(lessons.getFirst().endsAt()).isAfter(lessons.getFirst().startsAt());
     }
 

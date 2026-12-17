@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useEffectEvent, useRef, useState } from 'react';
 import { ActionButton, Icon, Notice } from '../../components/index.js';
 import { acceptQr } from './qr.js';
 
@@ -9,7 +9,7 @@ const cameraMessages = {
   OverconstrainedError: 'Эта камера недоступна. Выберите другую.',
 };
 
-function useCamera(facing) {
+function useCamera(facing, autoStart) {
   const video = useRef(null);
   const stream = useRef(null);
   const generation = useRef(0);
@@ -72,11 +72,28 @@ function useCamera(facing) {
       stream.current = null;
     };
   }, [stop]);
+  useEffect(() => {
+    if (!autoStart || document.hidden) return;
+    const id = generation.current;
+    async function openPreview() {
+      if (facing === 'environment') {
+        try {
+          const permission = await navigator.permissions.query({ name: 'camera' });
+          if (permission.state !== 'granted') return;
+        } catch {
+          // Если браузер не поддерживает проверку разрешения, оставляем ручной запуск.
+          return;
+        }
+      }
+      if (id === generation.current && !document.hidden) start();
+    }
+    openPreview();
+  }, [autoStart, facing, start]);
   return { video, start, stop, devices, ...state };
 }
 
-export function Camera({ scanner = false, onCode, onCapture, busy = false, expiresAt, captureLabel = 'Подтвердить по камере' }) {
-  const { video, start, stop, devices, status, note } = useCamera(scanner ? 'environment' : 'user');
+export function Camera({ scanner = false, autoCapture = false, autoStart = false, onCode, onCapture, busy = false, expiresAt, captureLabel = 'Подтвердить по камере' }) {
+  const { video, start, stop, devices, status, note } = useCamera(scanner ? 'environment' : 'user', autoStart);
   const [cameraId, setCameraId] = useState('');
   const [capturing, setCapturing] = useState(false);
   useEffect(() => {
@@ -125,9 +142,46 @@ export function Camera({ scanner = false, onCode, onCapture, busy = false, expir
     frameId = requestAnimationFrame(decode);
     return () => { live = false; cancelAnimationFrame(frameId); if (canvas) { canvas.width = 0; canvas.height = 0; } };
   }, [onCode, scanner, status, stop, video]);
+  const [faceHint, setFaceHint] = useState('');
+  const captureDetected = useEffectEvent(() => captureFrames());
+  useEffect(() => {
+    if (!autoCapture || status !== 'ready' || capturing || busy) return;
+    let cancelled = false, timer, matches = 0, lastTime = -1;
+    async function watch() {
+      try {
+        const { createFaceDetector } = await import('./face.js');
+        if (cancelled) return;
+        const detect = createFaceDetector();
+        const check = () => {
+          const element = video.current;
+          if (cancelled || document.hidden || !element?.srcObject) return;
+          if (element.readyState >= 2 && element.currentTime !== lastTime) {
+            lastTime = element.currentTime;
+            try {
+              matches = detect(element) ? matches + 1 : 0;
+            } catch {
+              setFaceHint('Автосъёмка недоступна. Используйте кнопку ниже.');
+              return;
+            }
+            setFaceHint(matches ? 'Лицо в рамке. Не двигайтесь…' : 'Поместите лицо в овал для автоматической съёмки');
+            if (matches >= 3 && Date.parse(expiresAt) > Date.now()) {
+              captureDetected();
+              return;
+            }
+          }
+          timer = setTimeout(check, 180);
+        };
+        check();
+      } catch {
+        if (!cancelled) setFaceHint('Автосъёмка недоступна. Используйте кнопку ниже.');
+      }
+    }
+    watch();
+    return () => { cancelled = true; clearTimeout(timer); };
+  }, [autoCapture, busy, capturing, expiresAt, status, video]);
   async function captureFrames() {
     const element = video.current;
-    if (!element?.videoWidth || !element.srcObject) return;
+    if (!element?.videoWidth || !element.srcObject || capturing || busy) return;
     const source = element.srcObject;
     const canvas = document.createElement('canvas');
     const scale = Math.min(1, 640 / Math.max(element.videoWidth, element.videoHeight));
@@ -159,7 +213,8 @@ export function Camera({ scanner = false, onCode, onCapture, busy = false, expir
       <span className={'camera-reticle ' + (scanner && status === 'ready' ? 'camera-reticle--scan' : '')} aria-hidden="true" />
     </div>
     {scanner && status === 'ready' && <p className="muted" role="status">Ищем QR в рамке.</p>}
-    {onCapture && <ActionButton icon="camera" disabled={busy || capturing || status !== 'ready' || (expiresAt && Date.parse(expiresAt) <= Date.now())}
+    {autoCapture && status === 'ready' && <p role="status">{capturing ? 'Снимаем кадры…' : faceHint}</p>}
+    {onCapture && <ActionButton className={autoCapture ? 'secondary' : ''} icon="camera" disabled={busy || capturing || status !== 'ready' || (expiresAt && Date.parse(expiresAt) <= Date.now())}
       onClick={captureFrames}>{capturing ? 'Снимаем кадры…' : busy ? 'Проверяем…' : captureLabel}</ActionButton>}
     {note && <Notice kind="warning">{note}</Notice>}
     <div className="row camera-controls">

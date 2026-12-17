@@ -10,3 +10,33 @@
 .camera-reticle--scan { border: 2px solid #b8d2f7; opacity: 1; }
 .select-inline { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 13px; }
 .camera-controls select { max-width: 180px; }
+
+.attendance-scan .camera-view, .attendance-progress {
+  width: 100%; height: clamp(220px, 48dvh, 480px); aspect-ratio: auto;
+}
+.attendance-scan .camera, .attendance-progress, .attendance-progress strong, .attempt-result .notice {
+  animation: attendance-enter .32s ease-out;
+}
+.attendance-scan .camera-reticle { width: min(62%, 196px); }
+.attendance-scan video:not(.camera-hidden) ~ .camera-reticle:not(.camera-reticle--scan) {
+  border-radius: 50%; aspect-ratio: 4/5; width: min(52%, 32dvh, 240px);
+  border: 2px solid #d6e6ff; box-shadow: 0 0 0 100vmax #09122266; opacity: 1;
+}
+.camera-reticle--scan::after {
+  content: ''; position: absolute; inset: 8% 5% auto; height: 2px;
+  background: #98eaff; box-shadow: 0 0 10px #43bcff; border-radius: 2px;
+  animation: qr-sweep 1.65s ease-in-out infinite alternate;
+}
+.attendance-progress {
+  display: grid; place-items: center; align-content: center; gap: 20px; text-align: center;
+  background: radial-gradient(circle, #192e53, #0e1420 65%); color: #e0eafa;
+  border: 1px solid #294568; border-radius: 12px;
+}
+.attendance-ring { display: grid; place-items: center; position: relative; width: 76px; height: 76px; color: #accaff; }
+.attendance-ring::before {
+  content: ''; position: absolute; inset: 0; border-radius: 50%; border: 3px solid #304873;
+  border-top-color: #93caff; animation: attendance-spin 1s linear infinite;
+}
+@keyframes attendance-enter { from { opacity: 0; transform: translateY(8px); } }
+@keyframes qr-sweep { to { top: 92%; } }
+@keyframes attendance-spin { to { transform: rotate(1turn); } }

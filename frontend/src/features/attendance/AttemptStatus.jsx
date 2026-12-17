@@ -22,7 +22,7 @@ export function AttemptStatus({ id, go }) {
       try {
         const value = await api.attempt(id, controller.signal);
         if (controller.signal.aborted) return;
-        if (value.source !== 'PULSE' || value.attempt_id !== id) throw new Error('source');
+        if (!['PULSE', 'DEMO'].includes(value.source) || value.attempt_id !== id) throw new Error('source');
         done = terminal(value.status) || value.status === 'WAITING_BIOMETRIC';
         setSnapshot({ loading: false, value, error: null });
       } catch (failure) {
@@ -47,7 +47,9 @@ export function AttemptStatus({ id, go }) {
     };
   }, [id, refresh]);
   const value = snapshot.value;
-  const [title, text, kind] = value ? attempts[value.status] || attempts.UNKNOWN : attempts.UNKNOWN;
+  const [title, text, kind] = value?.source === 'DEMO' && value.status === 'CONFIRMED'
+    ? ['Посещение отмечено', 'Демо-лекция · Архитектура программных систем. Запись сохранена только в UniBio.', 'positive']
+    : attempts[value?.status] || attempts.UNKNOWN;
   return <>
     <PageTitle crumb="Посещаемость" title="Состояние попытки" />
     <Panel className="attempt-result">

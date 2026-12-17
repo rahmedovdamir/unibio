@@ -2,6 +2,7 @@ import { useCallback, useState } from 'react';
 import { api, isId, operationKey } from '../../services/api.js';
 import { eventTime, past } from '../../services/dates.js';
 import { useLoad, useMutation } from '../../services/requestHooks.js';
+import { StepUpDialog } from '../auth/StepUpDialog.jsx';
 import { Camera } from '../camera/Camera.jsx';
 import { ConsentPanel } from './ConsentPanel.jsx';
 import { profileState } from './profileState.js';
@@ -61,6 +62,8 @@ export function Biometric({ profile, refresh, go, restore }) {
   }
 
   return <>
+    {error?.code === 'STEP_UP_REQUIRED' && <StepUpDialog onCancel={() => setError(null)}
+      onVerified={() => { setError(null); if (!flow) begin('renewals'); }} />}
     <PageTitle crumb="Профиль" title="Биометрический профиль"
       description="Управляйте регистрацией и согласием на биометрическую проверку." />
     {profile.loading && !data ? <Panel><Skeleton /></Panel> : profile.error ? <Panel>
@@ -74,8 +77,7 @@ export function Biometric({ profile, refresh, go, restore }) {
           disabled={mutation.busy} onClick={() => begin(request?.kind || (enrolled ? 'renewals' : 'enrollments'))}>
           {mutation.busy ? 'Подготавливаем…' : request ? 'Продолжить тот же запрос' : enrolled ? 'Обновить профиль' : 'Начать регистрацию'}</ActionButton>}
         {!flow && data?.consentState !== 'VALID' && <Notice>Для регистрации сначала оформите согласие.</Notice>}
-        {!flow && error?.code === 'STEP_UP_REQUIRED' && <ActionButton className="secondary" onClick={() => go('/data')}>Перейти к настройкам сеанса</ActionButton>}
-        {!flow && <ErrorNotice error={error} />}
+        {!flow && error?.code !== 'STEP_UP_REQUIRED' && <ErrorNotice error={error} />}
       </Panel>
       <ConsentPanel profile={data} refresh={refresh} />
     </div>}

@@ -3,7 +3,9 @@
   "version": "0.1.0",
   "private": true,
   "type": "module",
-  "engines": { "node": "^22.12.0 || ^24.0.0 || ^26.0.0" },
+  "engines": {
+    "node": "^22.12.0 || ^24.0.0 || ^26.0.0"
+  },
   "scripts": {
     "dev": "vite",
     "build": "vite build",
@@ -12,6 +14,7 @@
     "test": "node --test tests/unit/*.test.js"
   },
   "dependencies": {
+    "jsfeat": "0.0.8",
     "jsqr": "1.4.0",
     "react": "19.2.5",
     "react-dom": "19.2.5"

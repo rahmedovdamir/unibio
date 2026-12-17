@@ -3,6 +3,7 @@ package com.unibio.attendance.adapter.out.rpc;
 import com.unibio.attendance.application.port.UniversityAttendancePort;
 import com.unibio.attendance.application.port.AttemptRepository;
 import com.unibio.attendance.domain.Attempt;
+import com.unibio.attendance.domain.OperationDigest;
 import com.unibio.attendance.domain.AttendanceException;
 import com.unibio.integration.grpc.contract.AttendanceSource;
 import com.unibio.integration.grpc.contract.GetAttendanceResultRequest;
@@ -42,7 +43,7 @@ public class UniversityAttendanceGrpcAdapter implements UniversityAttendancePort
             if (!response.getOperationId().equals(attempt.id().toString())) return unknown();
             String code = response.getResultCode().name().replace("ATTENDANCE_RESULT_CODE_", "");
             return switch (response.getStatus()) {
-                case ATTENDANCE_DISPATCH_STATUS_CONFIRMED -> confirmation(response).orElseGet(UniversityAttendanceGrpcAdapter::unknown);
+                case ATTENDANCE_DISPATCH_STATUS_CONFIRMED -> confirmation(response, attempt.demo()).orElseGet(UniversityAttendanceGrpcAdapter::unknown);
                 case ATTENDANCE_DISPATCH_STATUS_REJECTED -> new Result("REJECTED", code, null);
                 default -> unknown();
             };
@@ -58,9 +59,10 @@ public class UniversityAttendanceGrpcAdapter implements UniversityAttendancePort
                     && response.getStatus() == com.unibio.integration.grpc.contract.AttendanceDispatchStatus.ATTENDANCE_DISPATCH_STATUS_REJECTED
                     && response.getResultCode() == com.unibio.integration.grpc.contract.AttendanceResultCode.ATTENDANCE_RESULT_CODE_AUTH_REQUIRED
                     && !response.hasReceipt()) return Optional.of(new Result("REJECTED", "AUTH_REQUIRED", null));
-            if (response.getSource() != expectedSource()) return Optional.empty();
+            boolean demo = request.operationDigest().equals(OperationDigest.of(request.id(), request.subjectId(), Attempt.DEMO_QR));
+            if (!demo && response.getSource() != expectedSource()) return Optional.empty();
             return switch (response.getStatus()) {
-                case ATTENDANCE_DISPATCH_STATUS_CONFIRMED -> confirmation(response);
+                case ATTENDANCE_DISPATCH_STATUS_CONFIRMED -> confirmation(response, demo);
                 case ATTENDANCE_DISPATCH_STATUS_REJECTED -> switch (response.getResultCode()) {
                     case ATTENDANCE_RESULT_CODE_INVALID_QR -> Optional.of(new Result("REJECTED", "INVALID_QR", null));
                     case ATTENDANCE_RESULT_CODE_UPSTREAM_REJECTED, ATTENDANCE_RESULT_CODE_ATTENDANCE_NOT_OPEN,
@@ -78,7 +80,13 @@ public class UniversityAttendanceGrpcAdapter implements UniversityAttendancePort
         return "pulse".equals(mode) ? AttendanceSource.ATTENDANCE_SOURCE_PULSE : AttendanceSource.ATTENDANCE_SOURCE_MOCK;
     }
 
-    private Optional<Result> confirmation(com.unibio.integration.grpc.contract.SubmitAttendanceResponse response) {
+    private Optional<Result> confirmation(com.unibio.integration.grpc.contract.SubmitAttendanceResponse response, boolean demo) {
+        if (demo) {
+            if (response.getSource() != AttendanceSource.ATTENDANCE_SOURCE_INTEGRATION
+                    || !Attempt.DEMO_QR.equals(response.getReceipt())
+                    || response.getResultCode() != com.unibio.integration.grpc.contract.AttendanceResultCode.ATTENDANCE_RESULT_CODE_CONFIRMED) return Optional.empty();
+            return Optional.of(new Result("CONFIRMED", "DEMO_CONFIRMED", response.getReceipt()));
+        }
         if (response.getSource() != expectedSource()) return Optional.empty();
         // Pulse может подтвердить отметку одним флагом без идентификатора занятия.
         if ("pulse".equals(mode)) {

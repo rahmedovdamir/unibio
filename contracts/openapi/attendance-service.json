@@ -355,7 +355,7 @@
             "format": "date-time"
           },
           "source": {
-            "const": "PULSE"
+            "enum": ["PULSE", "DEMO"]
           }
         }
       }

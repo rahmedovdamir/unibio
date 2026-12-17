@@ -50,6 +50,23 @@ public class AuthController {
         return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
+    @PostMapping("/step-up")
+    ResponseEntity<LoginResult> stepUp(Authentication authentication, @RequestBody LoginRequest body) {
+        return stepUpResponse(credentialLogin.startStepUp((AuthenticatedUser) authentication.getPrincipal(),
+                body.login(), body.password()));
+    }
+
+    @PostMapping("/step-up/mfa")
+    ResponseEntity<LoginResult> verifyStepUp(Authentication authentication, @RequestBody MfaRequest body) {
+        return stepUpResponse(credentialLogin.verifyStepUp((AuthenticatedUser) authentication.getPrincipal(),
+                body.challengeReference(), body.code()));
+    }
+
+    private ResponseEntity<LoginResult> stepUpResponse(CredentialMireaLoginUseCase.LoginResponse result) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
+                new LoginResult(result.status(), result.challengeReference(), result.expiresAt()));
+    }
+
     @PostMapping("/mirea/login")
     ResponseEntity<LoginResult> login(
             @RequestBody LoginRequest body,

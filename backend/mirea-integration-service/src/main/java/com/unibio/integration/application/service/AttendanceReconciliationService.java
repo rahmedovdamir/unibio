@@ -25,6 +25,8 @@ public class AttendanceReconciliationService {
         existing.requireSameRequest(userId, digest);
         if ((existing.source() == IntegrationSource.MOCK || existing.source() == IntegrationSource.PULSE) && (existing.state() == UpstreamOperationState.CONFIRMED
                 || existing.state() == UpstreamOperationState.REJECTED)) return existing.toResult();
+        if (existing.source() == IntegrationSource.INTEGRATION && existing.state() == UpstreamOperationState.CONFIRMED
+                && AttendanceQrValidationService.DEMO_QR.equals(existing.externalReceipt())) return existing.toResult();
         // Локальный отказ до сетевого вызова — достаточное доказательство, что записи не было.
         if (existing.source() == IntegrationSource.INTEGRATION && existing.state() == UpstreamOperationState.REJECTED
                 && existing.resultCode() == AttendanceResultCode.AUTH_REQUIRED) return existing.toResult();

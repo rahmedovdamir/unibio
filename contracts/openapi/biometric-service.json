@@ -300,10 +300,10 @@
     },
     "/biometrics/renewals": {
       "post": {
-        "summary": "Request renewal (requires verified fresh MFA, currently unavailable for Pulse)",
+        "summary": "Request renewal (requires MFA within the last five minutes)",
         "responses": {
           "201": {
-            "description": "Request renewal (requires verified fresh MFA, currently unavailable for Pulse)",
+            "description": "Request renewal (requires MFA within the last five minutes)",
             "content": {
               "application/json": {
                 "schema": {

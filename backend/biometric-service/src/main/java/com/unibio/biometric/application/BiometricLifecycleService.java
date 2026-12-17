@@ -101,7 +101,7 @@ public class BiometricLifecycleService {
             }
             return view(existing, PENDING.equals(existing.state()), null, actor.source());
         }
-        Template previous = renewal ? requireActiveVersion(profile, consent, expectedVersionId) : null;
+        Template previous = renewal ? requireActiveVersion(actor, profile, consent, expectedVersionId) : null;
         if (!renewal && "ACTIVE".equals(profile.state())) throw new BiometricException(ALREADY_ACTIVE);
         if (profile.pendingEnrollmentId() != null) throw new BiometricException(ENROLLMENT_IN_PROGRESS);
         if (repository.recentEnrollmentRequests(profile.id(), Instant.now(clock).minusSeconds(60)) >= 3) throw new BiometricException(RATE_LIMITED);
@@ -143,7 +143,7 @@ public class BiometricLifecycleService {
         requireConsent(consent, now);
         if (renewal) {
             requireFreshMfa(actor);
-            requireActiveVersion(profile, consent, expectedVersionId);
+            requireActiveVersion(actor, profile, consent, expectedVersionId);
         }
         UUID id = UUID.randomUUID(), versionId = UUID.randomUUID();
         Instant expires = now.plusSeconds(60);
@@ -184,7 +184,7 @@ public class BiometricLifecycleService {
         Template previous = null;
         if (renewal) {
             requireFreshMfa(actor);
-            previous = requireActiveVersion(profile, consent, enrollment.previousVersionId());
+            previous = requireActiveVersion(actor, profile, consent, enrollment.previousVersionId());
         }
         String failure = captures.verify(actor, template, previous, challenge, frames);
         requireActor(actor);
@@ -198,7 +198,7 @@ public class BiometricLifecycleService {
         }
         if (renewal) {
             requireFreshMfa(actor);
-            requireActiveVersion(profile, consent, enrollment.previousVersionId());
+            requireActiveVersion(actor, profile, consent, enrollment.previousVersionId());
         }
         if (failure != null) {
             int failures = enrollment.failures() + 1;
@@ -292,13 +292,16 @@ public class BiometricLifecycleService {
         }
         return profile;
     }
-    private Template requireActiveVersion(Profile profile, Consent consent, UUID expectedVersionId) {
+    private Template requireActiveVersion(Actor actor, Profile profile, Consent consent, UUID expectedVersionId) {
         if (!"ACTIVE".equals(profile.state()) || profile.activeVersionId() == null) throw new BiometricException(PROFILE_REQUIRED);
         if (!expectedVersionId.equals(profile.activeVersionId())) throw new BiometricException(PROFILE_VERSION_CONFLICT);
         var previous = repository.template(expectedVersionId);
         if (!"ACTIVE".equals(previous.state()) || !previous.consentId().equals(consent.id())
                 || !Instant.now(clock).isBefore(previous.expiresAt())) throw new BiometricException(PROFILE_VERSION_CONFLICT);
-        if (!"MOCK".equals(previous.source())) throw new BiometricException(SOURCE_MISMATCH);
+        boolean local = pulseLocalTest && "PULSE".equals(actor.source()) && "LOCAL_TEST".equals(previous.source());
+        if (!local && !("MOCK".equals(actor.source()) && "MOCK".equals(previous.source()))) {
+            throw new BiometricException(SOURCE_MISMATCH);
+        }
         return previous;
     }
 

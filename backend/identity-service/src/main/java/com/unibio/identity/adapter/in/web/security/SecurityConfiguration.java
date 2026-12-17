@@ -49,7 +49,8 @@ class SecurityConfiguration {
                                 "/actuator/health",
                                 "/actuator/info",
                                 "/actuator/prometheus").permitAll()
-                        .requestMatchers("/api/v1/auth/account-consent/revoke", "/api/v1/auth/logout", "/api/v1/me").authenticated()
+                        .requestMatchers("/api/v1/auth/account-consent/revoke", "/api/v1/auth/logout", "/api/v1/me",
+                                "/api/v1/auth/step-up", "/api/v1/auth/step-up/mfa").authenticated()
                         .anyRequest().denyAll())
                 .addFilterBefore(
                         new SessionAuthenticationFilter(sessions, cookies),

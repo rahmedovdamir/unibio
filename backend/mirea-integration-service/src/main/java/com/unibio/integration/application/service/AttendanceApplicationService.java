@@ -30,6 +30,15 @@ public class AttendanceApplicationService implements SubmitAttendanceUseCase {
     private final DispatchAuthorizationPort authorization;
     private final java.time.Clock clock;
 
+    private AttendanceDispatchResult dispatch(SubmitAttendanceCommand command) {
+        // Только после финальной проверки разрешения. Учебный код не отправляем в вуз.
+        if (AttendanceQrValidationService.DEMO_QR.equals(command.qrPayload())) {
+            return AttendanceDispatchResult.confirmed(IntegrationSource.INTEGRATION,
+                    AttendanceQrValidationService.DEMO_QR, "Демо-лекция");
+        }
+        return universityAttendance.submit(command);
+    }
+
     @Override
     public AttendanceDispatchResult submit(SubmitAttendanceCommand command, Intent intent) {
         String digest = AttendanceOperationDigest.of(command.operationId(), command.userId(), command.qrPayload());
@@ -61,7 +70,7 @@ public class AttendanceApplicationService implements SubmitAttendanceUseCase {
         try {
             Decision decision = authorization.authorize(intent);
             result = switch (decision) {
-                case AUTHORIZED -> clock.instant().isBefore(intent.expiresAt()) ? universityAttendance.submit(command)
+                case AUTHORIZED -> clock.instant().isBefore(intent.expiresAt()) ? dispatch(command)
                         : AttendanceDispatchResult.rejected(IntegrationSource.INTEGRATION,
                                 AttendanceResultCode.AUTH_REQUIRED, "Срок разрешения истёк до начала вызова");
                 case DENIED -> AttendanceDispatchResult.rejected(IntegrationSource.INTEGRATION,
