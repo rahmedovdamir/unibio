@@ -1,6 +1,7 @@
 package com.unibio.integration.contract;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.unibio.integration.application.port.out.MockBindingRepository;
 import com.unibio.integration.adapter.in.grpc.EnrollmentPhotoGrpcController;
 import com.unibio.integration.adapter.in.grpc.security.*;
 import com.unibio.integration.adapter.out.upstream.mock.MockUniversityIdentityProperties;
@@ -40,7 +41,8 @@ class EnrollmentPhotoGrpcContractTests {
         properties.getServiceIdentity().setSigningKey(Base64.getEncoder().encodeToString(key));
         var security = new ServiceIdentityInterceptor(new ServiceIdentityVerifier(properties, Clock.systemUTC()));
         var identity = new MockUniversityIdentityProperties();
-        var controller = new EnrollmentPhotoGrpcController(identity);
+        var bindings = org.mockito.Mockito.mock(MockBindingRepository.class);
+        var controller = new EnrollmentPhotoGrpcController(identity, bindings);
         String name = InProcessServerBuilder.generateName();
         var server = InProcessServerBuilder.forName(name).directExecutor().addService(ServerInterceptors.intercept(controller, security)).build().start();
         var channel = InProcessChannelBuilder.forName(name).directExecutor().build();
@@ -53,6 +55,11 @@ class EnrollmentPhotoGrpcContractTests {
             rejected(Status.Code.PERMISSION_DENIED, () -> stub.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(
                     identityHeaders)).getEnrollmentPhoto(request));
             var biometric = stub.withInterceptors(MetadataUtils.newAttachHeadersInterceptor(headers(key, "biometric-service")));
+            rejected(Status.Code.NOT_FOUND, () -> biometric.getEnrollmentPhoto(request));
+            org.mockito.Mockito.when(bindings.hasCurrentBinding(UUID.fromString(request.getSubjectId()),
+                    identity.getIssuer(), identity.getExternalSubject())).thenReturn(true);
+            rejected(Status.Code.NOT_FOUND, () -> biometric.getEnrollmentPhoto(
+                    request.toBuilder().setSubjectId(UUID.randomUUID().toString()).build()));
             var response = biometric.getEnrollmentPhoto(request);
             assertThat(response.getSubjectId()).isEqualTo(request.getSubjectId());
             assertThat(response.getSource()).isEqualTo(EnrollmentPhotoSource.ENROLLMENT_PHOTO_SOURCE_MOCK);

@@ -30,6 +30,9 @@ class MireaIntegrationServiceApplicationTests {
     @MockitoBean
     private com.unibio.integration.application.port.out.CredentialLoginAttemptRepository loginAttempts;
 
+    @MockitoBean
+    private org.springframework.jdbc.core.JdbcTemplate jdbc;
+
     @Autowired
     private ApplicationContext context;
 

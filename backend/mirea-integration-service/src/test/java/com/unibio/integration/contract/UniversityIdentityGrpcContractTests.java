@@ -149,9 +149,9 @@ class UniversityIdentityGrpcContractTests {
 
     @Test
     void credentialRpcsRequireIdentityServiceAndReturnChallenge() {
-        var login = CredentialLoginRequest.newBuilder().setAttemptReference("reference")
+        var login = CredentialLoginRequest.newBuilder().setSupportsSessionBinding(true).setAttemptReference("reference")
                 .setBrowserBindingHash("binding").setLogin("student").setPassword("mock-password").build();
-        var mfa = MfaConfirmationRequest.newBuilder().setAttemptReference("reference")
+        var mfa = MfaConfirmationRequest.newBuilder().setSupportsSessionBinding(true).setAttemptReference("reference")
                 .setBrowserBindingHash("binding").setCode("123456").build();
         assertStatus(Status.Code.UNAUTHENTICATED, () -> client().loginWithCredentials(login));
         assertStatus(Status.Code.UNAUTHENTICATED, () -> client().completeMfa(mfa));
@@ -159,13 +159,28 @@ class UniversityIdentityGrpcContractTests {
                 () -> authenticatedClient("attendance-service").loginWithCredentials(login));
         assertStatus(Status.Code.PERMISSION_DENIED,
                 () -> authenticatedClient("attendance-service").completeMfa(mfa));
+        assertStatus(Status.Code.FAILED_PRECONDITION, () -> authenticatedClient("identity-service")
+                .loginWithCredentials(login.toBuilder().clearSupportsSessionBinding().build()));
+        assertStatus(Status.Code.FAILED_PRECONDITION, () -> authenticatedClient("identity-service")
+                .completeMfa(mfa.toBuilder().clearSupportsSessionBinding().build()));
         org.mockito.Mockito.verifyNoInteractions(credentialLogin);
         org.mockito.Mockito.when(credentialLogin.login("reference", "binding", "student", "mock-password"))
-                .thenReturn(new CredentialLoginUseCase.LoginResult(false, NOW.plusSeconds(120), "", "", null));
+                .thenReturn(new CredentialLoginUseCase.LoginResult(CredentialLoginUseCase.Status.CHALLENGE_REQUIRED,
+                        NOW.plusSeconds(120), "", "", null, null, false));
         var response = authenticatedClient("identity-service").loginWithCredentials(login);
         assertThat(response.getStatus()).isEqualTo(UniversityLoginStatus.UNIVERSITY_LOGIN_STATUS_CHALLENGE_REQUIRED);
         assertThat(response.getExternalSubject()).isEmpty();
         assertThat(response.getExpiresAtUnix()).isEqualTo(NOW.plusSeconds(120).getEpochSecond());
+    }
+
+    @Test
+    void bindIsPrivateAndTheRealProviderCannotUseTheMockStore() {
+        var request = com.unibio.integration.grpc.contract.BindExternalSessionRequest.newBuilder()
+                .setSource(UniversityIdentitySource.UNIVERSITY_IDENTITY_SOURCE_PULSE).build();
+        assertStatus(Status.Code.UNAUTHENTICATED, () -> client().bindExternalSession(request));
+        assertStatus(Status.Code.PERMISSION_DENIED, () -> authenticatedClient("attendance-service").bindExternalSession(request));
+        assertStatus(Status.Code.PERMISSION_DENIED, () -> authenticatedClient("identity-service").bindExternalSession(request));
+        org.mockito.Mockito.verifyNoInteractions(credentialLogin);
     }
 
     private UniversityIdentityServiceGrpc.UniversityIdentityServiceBlockingStub client() {

@@ -13,6 +13,7 @@ import com.unibio.integration.domain.model.VerifiedUniversityIdentity;
 import lombok.RequiredArgsConstructor;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Component;
+import org.springframework.scheduling.annotation.Scheduled;
 
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
@@ -41,6 +42,10 @@ public class MockUniversityIdentityAdapter implements UniversityIdentityPort {
     public synchronized UniversityLoginStart start(StartUniversityLoginCommand command) {
         if (!properties.getAllowedRedirectUris().contains(command.redirectUri())) {
             throw new UniversityIdentityException();
+        }
+        if (pendingByRequest.size() >= 4096) {
+            purgeExpiredReferences();
+            if (pendingByRequest.size() >= 4096) throw new UniversityIdentityException();
         }
         Instant expiresAt = Instant.now(clock).plus(properties.getAuthorizationCodeTtl());
         String requestId = randomToken();
@@ -84,6 +89,10 @@ public class MockUniversityIdentityAdapter implements UniversityIdentityPort {
             throw new UniversityIdentityException();
         }
 
+        if (profilesByReference.size() >= 4096) {
+            purgeExpiredReferences();
+            if (profilesByReference.size() >= 4096) throw new UniversityIdentityException();
+        }
         String profileReference = randomToken();
         profilesByReference.put(profileReference, new ProfileReference(
                 properties.getIssuer(),
@@ -105,6 +114,15 @@ public class MockUniversityIdentityAdapter implements UniversityIdentityPort {
             throw new UniversityIdentityException();
         }
         return new UniversityProfile(properties.getDisplayName(), IntegrationSource.MOCK);
+    }
+
+    @Scheduled(initialDelay = 30_000, fixedDelay = 30_000)
+    synchronized void purgeExpiredReferences() {
+        Instant now = clock.instant();
+        // Лимит ёмкости не даёт scanned map занять неограниченное время.
+        pendingByRequest.values().stream().filter(p -> !now.isBefore(p.expiresAt())).limit(128).toList().forEach(this::remove);
+        profilesByReference.entrySet().stream().filter(e -> !now.isBefore(e.getValue().expiresAt())).limit(128)
+                .map(Map.Entry::getKey).toList().forEach(profilesByReference::remove);
     }
 
     private void remove(PendingLogin pending) {

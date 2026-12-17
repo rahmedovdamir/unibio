@@ -19,16 +19,19 @@ public class CredentialLoginAttemptJdbcAdapter implements CredentialLoginAttempt
         return jdbc.query("SELECT * FROM credential_login_attempts WHERE reference_hash = ? FOR UPDATE",
                 (rs, row) -> new CredentialLoginAttempt(
                         rs.getString("reference_hash"), rs.getString("browser_binding_hash"),
-                        rs.getString("account_hash"), rs.getTimestamp("created_at").toInstant(),
+                        rs.getString("account_hash"), rs.getString("mock_tuple_hash"), rs.getTimestamp("created_at").toInstant(),
                         rs.getTimestamp("expires_at").toInstant(), rs.getInt("failures"),
                         rs.getBoolean("consumed")), hash).stream().findFirst();
     }
 
     @Override
     public void lockAccount(String hash) {
-        jdbc.update("INSERT INTO credential_login_locks (account_hash) VALUES (?) ON CONFLICT DO NOTHING", hash);
-        jdbc.queryForObject("SELECT account_hash FROM credential_login_locks WHERE account_hash = ? FOR UPDATE",
-                String.class, hash);
+        for (int attempt = 0; attempt < 3; attempt++) {
+            jdbc.update("INSERT INTO credential_login_locks (account_hash) VALUES (?) ON CONFLICT DO NOTHING", hash);
+            // UPDATE удерживает строку до завершения login; retry нужен, если cleaner успел удалить старый lock.
+            if (jdbc.update("UPDATE credential_login_locks SET touched_at = CURRENT_TIMESTAMP WHERE account_hash = ?", hash) == 1) return;
+        }
+        throw new IllegalStateException("Credential account lock unavailable");
     }
 
     @Override
@@ -43,9 +46,9 @@ public class CredentialLoginAttemptJdbcAdapter implements CredentialLoginAttempt
     public void insert(CredentialLoginAttempt attempt) {
         jdbc.update("""
                 INSERT INTO credential_login_attempts
-                (reference_hash, browser_binding_hash, account_hash, created_at, expires_at, failures, consumed)
-                VALUES (?, ?, ?, ?, ?, ?, ?)
-                """, attempt.referenceHash(), attempt.browserBindingHash(), attempt.accountHash(),
+                (reference_hash, browser_binding_hash, account_hash, mock_tuple_hash, created_at, expires_at, failures, consumed)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """, attempt.referenceHash(), attempt.browserBindingHash(), attempt.accountHash(), attempt.mockTupleHash(),
                 Timestamp.from(attempt.createdAt()), Timestamp.from(attempt.expiresAt()),
                 attempt.failures(), attempt.consumed());
     }

@@ -3,7 +3,9 @@ package com.unibio.integration.adapter.out.persistence;
 import com.unibio.integration.application.port.out.UpstreamOperationRepository;
 import com.unibio.integration.domain.model.UpstreamOperation;
 import lombok.RequiredArgsConstructor;
-import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.sql.Timestamp;
 import org.springframework.stereotype.Repository;
 
 import java.util.Optional;
@@ -14,6 +16,7 @@ import java.util.UUID;
 public class UpstreamOperationPersistenceAdapter implements UpstreamOperationRepository {
 
     private final UpstreamOperationSpringDataRepository repository;
+    private final JdbcTemplate jdbc;
 
     @Override
     public Optional<UpstreamOperation> findById(UUID operationId) {
@@ -22,15 +25,14 @@ public class UpstreamOperationPersistenceAdapter implements UpstreamOperationRep
 
     @Override
     public boolean start(UpstreamOperation operation) {
-        if (repository.existsById(operation.operationId())) {
-            return false;
-        }
-        try {
-            repository.saveAndFlush(toEntity(new UpstreamOperationJpaEntity(), operation));
-            return true;
-        } catch (DataIntegrityViolationException exception) {
-            return false;
-        }
+        // Атомарный INSERT: в гонке второй caller не может получить право отправки записи.
+        return jdbc.update("""
+                INSERT INTO upstream_operations (attempt_id, user_id, request_digest, state, source, result_code,
+                    external_receipt, result_message, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ON CONFLICT DO NOTHING
+                """, operation.operationId(), operation.userId(), operation.requestDigest(), operation.state().name(),
+                operation.source().name(), operation.resultCode().name(), operation.externalReceipt(), operation.message(),
+                Timestamp.from(operation.updatedAt())) == 1;
     }
 
     @Override

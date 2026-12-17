@@ -1,104 +1,97 @@
-# Подключение авторизации МИРЭА
+# Серверный вход через Pulse
 
-Проверено 16.12.2026. Исследованы публичные страницы и начальный redirect без
-учётных данных. Вход, MFA и запросы от имени пользователя не выполнялись.
+## Реализованный поток
 
-## Что подтверждено
+HTTPS-форма UniBio передаёт логин и пароль Identity. Integration начинает вход
+через `/api/auth/login?redirectUri=https%3A%2F%2Fpulse.mirea.ru%2F&rememberMe=False`,
+обрабатывает cookies, форму SSO, MFA и callback Pulse `/api/mireaauth`.
+Pulse выполняет PAR, PKCE и обмен кода в рамках своего клиента.
+Затем существующий бинарный gRPC-Web клиент вызывает `UserService/GetMeInfo`.
 
-- `https://pulse.mirea.ru/services` возвращает HTML приложения, а не документацию API.
-- [OIDC discovery](https://sso.mirea.ru/realms/mirea/.well-known/openid-configuration)
-  доступен; issuer — `https://sso.mirea.ru/realms/mirea`.
-- Authorization endpoint: `/realms/mirea/protocol/openid-connect/auth` на SSO.
-- Token endpoint: `/realms/mirea/protocol/openid-connect/token` на SSO.
-- UserInfo endpoint: `/realms/mirea/protocol/openid-connect/userinfo` на SSO.
-- JWKS: `/realms/mirea/protocol/openid-connect/certs` на SSO.
-- Discovery объявляет Authorization Code, refresh token, PKCE S256 и PAR.
-  Наличие grant в discovery не доказывает, что он разрешён конкретному клиенту.
-- Публичный GET
-  `https://pulse.mirea.ru/api/auth/login?redirectUri=https%3A%2F%2Fpulse.mirea.ru%2F&rememberMe=False`
-  вернул `302` на authorization endpoint с `client_id=attendance-app` и
-  `request_uri`. Установлены cookies семейств `.AspNetCore.OpenIdConnect.Nonce`
-  и `.AspNetCore.Correlation`. Значения не включены в этот документ.
+Ключ аккаунта — namespace `urn:unibio:provider:pulse` и `authorized.user.userId`.
+Identity создаёт или находит локальный UUID. Integration подтверждает привязку
+внешней сессии к UUID и поколению входа. Только после квитанции bind выдаётся
+локальная cookie. Повтор bind идемпотентен. MOCK и PULSE имеют разные namespaces.
 
-JavaScript chunk приложения не удалось скачать из-за timeout. Поэтому список
-методов API профиля, их схемы и способ получения verified subject не подтверждены.
-Прямой обмен кода от имени `attendance-app` для UniBio также не подтверждён.
+Пароль и OTP используются в текущем RPC. Cookies каждой попытки изолированы.
+Промежуточный контекст зашифрован AES-GCM с UUID в AAD и удаляется по TTL.
+Попытка ограничена пятью минутами, аккаунт — пятью входами в минуту,
+MFA — пятью неверными кодами. Lease исключает параллельную отправку одного OTP.
+Внешняя сессия хранится зашифрованно, локальный срок ограничен сроком cookie и 8 часами.
+Logout завершает локальную сессию UniBio. Remote logout и refresh ещё не реализованы.
 
-## Что сообщает сторонний клиент
+Поддержаны `login-otp`, `login-max-otp`, `email-code-form` и парольная форма `qr-login`.
+Дополнительные действия SSO возвращают `REQUIRED_ACTION`. После их выполнения
+на официальном сайте пользователь начинает новую попытку. Свежесть MFA для
+биометрического step-up по наличию профиля не устанавливается.
 
-[pymirea/auth.py](https://github.com/muskhnv/pymirea/blob/main/pymirea/auth.py) и
-[pulse_session.py](https://github.com/muskhnv/pymirea/blob/main/pymirea/pulse_session.py)
-— неофициальные технические ориентиры, не контракт Pulse.
+## Проверка актуальности upstream
 
-Текущий основной поток клиента начинает вход через `/api/auth/login` Pulse,
-передаёт credentials форме SSO, сохраняет cookies между запросами и MFA,
-обрабатывает callback через HTML form POST. По его реализации, PAR, PKCE и обмен
-кода принадлежат серверу Pulse. Результат — cookie `Pulse.Auth.Cookie`
-(legacy `.AspNetCore.Cookies`, возможны части `C1`, `C2`).
+17 декабря 2026 года публичный начальный GET Pulse перевёл на SSO с клиентом
+`attendance-app` и PAR request_uri. Публичный JavaScript SSO страницы `qr-login`
+содержит обычную форму username/password. Метаданные login action указывают callback
+`https://pulse.mirea.ru/api/mireaauth` с form_post. Значения state, nonce и cookies
+в документацию не включены.
 
-Этот клиент считает получение cookie успешным входом, но его основной Pulse-поток
-не возвращает проверенную пару issuer/subject. Этого недостаточно для связывания
-университетского аккаунта с пользователем UniBio. Нельзя подставлять логин,
-email или неподтверждённый JWT вместо verified subject.
+Наблюдаемый интерфейс зависит от версии Pulse/SSO. Публичного стабильного контракта
+серверной интеграции и подтверждённых условий подключения в исследованных материалах
+не найдено. Согласование условий с владельцем сервиса остаётся внешним вопросом.
+Настоящий парольный вход и MFA из Java ещё требуют проверки на разрешённом аккаунте.
+CAPTCHA, дополнительные действия и ограничения upstream возвращаются как остановка
+попытки. Автоматическое прохождение таких проверок не реализовано.
 
-## Сопоставление с проектом
+## Локальные проверки
 
-| Участок | Сейчас | Для реального входа |
-| --- | --- | --- |
-| Identity REST | Credentials/MFA, browser binding, локальная сессия | Сохранить публичную границу, обработать реальные статусы |
-| Integration login | `MockCredentialLoginService`; gRPC controller включён только в `mock` | Реальный адаптер и подключение контроллера в выбранном режиме |
-| MFA continuation | Хеши references, TTL, лимиты и consumed в БД | Зашифрованные cookies с domain/path/secure/expiry, action URL, hidden fields и состояние callback |
-| Идентификатор | Настроенные mock issuer/subject | Проверенный subject из согласованного OIDC или подтверждённого authenticated API |
-| Контракты | Только source `MOCK`; результат use case — boolean | Реальный source; явные challenge, authenticated, required action, failure |
-| Внешняя сессия | AES-GCM хранилище по UUID, `Map<String,String>` credentials | Изолированное хранение cookie jar и привязка полученной сессии после проверки личности |
-| Связывание UUID | Login не сохраняет полученную внешнюю сессию | Одноразовая внутренняя операция привязки к созданному/найденному Identity user |
-| Pulse attendance | Потребляет заранее сохранённую сессию | Получать её из завершённого входа; проверить контракт на тестовом аккаунте |
-| Истечение сессии | Отметка возвращает `SESSION_EXPIRED` | Повторный вход; refresh — только при реально доступном токене и подтверждённом протоколе |
+После `./mvnw test` в каталогах Identity и Integration запустите из корня проекта
 
-Переключение `MIREA_INTEGRATION_MODE=pulse` не включает реальную авторизацию.
-Оно выбирает адаптер посещаемости, которому уже нужна внешняя сессия.
+```sh
+python3 tools/pulse_auth_check.py
+python3 tools/pulse_auth_check.py --https-smoke
+python3 tools/mock_auth_check.py --restart
+```
 
-## Варианты подключения
+Первый стенд запускает синтетические Pulse и SSO на HTTP loopback, две Java JVM
+и временные H2 БД. Проверяет MFA с перезапуском JVM, вход без MFA, стабильный UUID,
+источник PULSE, зашифрованную внешнюю сессию, CSRF и logout.
+HTTPS smoke проверяет страницу, ресурсы, сертификат и защитные заголовки.
+MOCK regression проверяет прежний поток. Посещаемость на этих стендах не вызывается.
 
-**Собственный OIDC client UniBio.** При регистрации клиента и callback можно
-использовать Authorization Code + PKCE S256, state/nonce и проверку подписи,
-issuer, audience и сроков ID token по JWKS. Это даёт verified identity без
-разбора HTML SSO. Потребуется согласовать изменение текущего требования
-ARCHITECTURE.md о форме credentials внутри UniBio. Вход в UniBio через OIDC
-сам по себе не выдаёт сессию Pulse или права на его API: это отдельная интеграция.
+## Ручная проверка
 
-**Серверный поток Pulse согласно текущей архитектуре.** Integration начинает
-через Pulse, сохраняет cookies корреляции, отправляет данные только разрешённым
-SSO action URL, продолжает MFA и передаёт callback обратно Pulse. Протокол
-зависит от форм upstream; неизвестные required actions завершаются явным
-отказом с предложением закончить настройку аккаунта на сайте МИРЭА.
-Для завершения этого варианта нужно подтвердить API verified identity и
-возможность использования интерфейса сторонним приложением.
+В локальном MVP используются встроенные тексты согласий. Пользователь открывает
+документ по ссылке и подтверждает его галочкой. Версия, SHA-256 текста и время
+принятия записываются сервером. Отзыв согласия аккаунта завершает локальные сессии.
+Биометрическое согласие оформляется отдельно и имеет собственный отзыв.
 
-Для Java-адаптера достаточно существующего HTTP-клиента и HTML parser;
-отдельный Python-сервис для авторизации сейчас не обоснован.
+```sh
+python3 tools/pulse_auth_check.py --live --with-attendance --with-biometric
+```
 
-## Порядок реализации серверного потока
+Свой текст можно задать необязательными параметрами `--consent-file`,
+`--consent-version`, `--biometric-consent-file`, `--biometric-consent-version`.
+В стенде Attendance работает только на чтение. Включение сервиса нужно для расписания.
 
-1. Подтвердить authenticated API, который возвращает стабильный subject,
-   и условия подключения. Без него не выдавать локальную сессию UniBio.
-2. Реализовать HTTP transport с отдельным cookie jar на попытку, allowlist
-   HTTPS hosts/paths, ограниченными redirects и timeouts. Не пересылать пароль
-   через произвольные 307/308. Callback form разрешать только на проверенный
-   адрес Pulse с сохранённой корреляцией. Не выполнять JavaScript из форм.
-3. Расширить сохранённую попытку зашифрованным continuation, сохранив текущие
-   TTL, лимиты, browser binding и защиту от конкурентного потребления.
-   Пароль/OTP не сохранять и не журналировать.
-4. Добавить реальные статусы/source в use case, protobuf и Identity mapper.
-   Mock и реальные аккаунты/сессии должны оставаться разделены.
-5. После verified identity вернуть Identity короткоживущий одноразовый reference
-   внешней сессии. Identity находит/создаёт UUID по issuer/subject и вызывает
-   внутреннюю идемпотентную привязку reference к этому UUID. Проверять caller,
-   subject и повторное потребление; университетские cookies остаются в Integration.
-6. Проверить на локальном HTTP-стенде redirects, MFA, callback form POST,
-   cookie scope/chunks, истечение, неверную корреляцию, required actions,
-   повторное потребление и гонки привязки. Затем отдельно выполнить вход и MFA
-   на разрешённом тестовом аккаунте, не вызывая отметку посещаемости.
+Стенд выведет адрес `https://localhost:8443/auth-check` и путь локального CA.
+Сертификат выпущен для localhost и 127.0.0.1. CA автоматически в систему не добавляется.
+Проверьте сертификат через выведенный CA перед ручным тестом.
+Сервисы привязаны к 127.0.0.1. Внутренний gRPC в этом локальном стенде использует
+loopback и сервисную подпись. Для размещения на разных узлах требуется защищённый
+внутренний транспорт.
 
-Получение фото СДО и допуск настоящего пользователя к биометрии остаются
-отдельными задачами: существующая biometric boundary принимает только MOCK.
+Введите credentials и код только в HTTPS-форму. Проверьте успешный вход,
+локальный выход и повторный вход. Пароль, OTP и содержимое GetMeInfo в чат не отправляйте.
+Остановка Ctrl+C завершает JVM и удаляет временные БД, ключи и сертификаты стенда.
+Запускаются только Identity и Integration, режим операций остаётся MOCK.
+
+## Настройки приложения
+
+- `MIREA_AUTH_MODE=pulse` включает серверный вход в обоих сервисах.
+- `MIREA_INTEGRATION_MODE` отдельно управляет университетскими операциями.
+- `PULSE_ACCOUNT_CONSENT_FILE` и `PULSE_ACCOUNT_CONSENT_VERSION` необязательно заменяют встроенный текст Identity.
+- `PULSE_AUTH_ORIGIN`, `PULSE_SSO_ORIGIN` и `PULSE_CALLBACK_PATH` задают upstream.
+- HTTPS обязателен. HTTP разрешается явной настройкой только для loopback fixture.
+- `unibio.auth-check.enabled=true` включает ручную страницу Identity. Без HTTPS страница возвращает 426.
+
+Чтение фото, расписание, сверка UNKNOWN и реальные отметки имеют отдельные адаптеры
+и условия допуска. Профиль для входа сейчас содержит проверенный userId и стандартное
+отображаемое имя. Полный профиль, claims и photoUrl браузеру UniBio не передаются.

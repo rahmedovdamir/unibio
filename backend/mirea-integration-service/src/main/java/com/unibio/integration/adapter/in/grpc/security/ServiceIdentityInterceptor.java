@@ -4,6 +4,7 @@ import com.unibio.integration.adapter.in.grpc.security.HmacJwtVerifier.TokenVali
 import com.unibio.integration.grpc.contract.UniversityIntegrationServiceGrpc;
 import com.unibio.integration.grpc.contract.EnrollmentPhotoServiceGrpc;
 import com.unibio.integration.grpc.contract.UniversityIdentityServiceGrpc;
+import com.unibio.integration.grpc.contract.UniversityScheduleServiceGrpc;
 import io.grpc.Metadata;
 import io.grpc.ServerCall;
 import io.grpc.ServerCallHandler;
@@ -27,6 +28,7 @@ public class ServiceIdentityInterceptor implements ServerInterceptor {
             UniversityIntegrationServiceGrpc.getSubmitAttendanceMethod().getFullMethodName();
     private static final Set<String> UNIVERSITY_IDENTITY_METHODS = Set.of(
             UniversityIdentityServiceGrpc.getLoginWithCredentialsMethod().getFullMethodName(),
+            UniversityIdentityServiceGrpc.getBindExternalSessionMethod().getFullMethodName(),
             UniversityIdentityServiceGrpc.getCompleteMfaMethod().getFullMethodName(),
             UniversityIdentityServiceGrpc.getStartLoginMethod().getFullMethodName(),
             UniversityIdentityServiceGrpc.getCompleteLoginMethod().getFullMethodName(),
@@ -41,7 +43,9 @@ public class ServiceIdentityInterceptor implements ServerInterceptor {
             ServerCallHandler<ReqT, RespT> next) {
         String method = call.getMethodDescriptor().getFullMethodName();
         boolean attendanceMethod = SUBMIT_ATTENDANCE_METHOD.equals(method)
-                || UniversityIntegrationServiceGrpc.getValidateAttendanceQrMethod().getFullMethodName().equals(method);
+                || UniversityIntegrationServiceGrpc.getValidateAttendanceQrMethod().getFullMethodName().equals(method)
+                || UniversityScheduleServiceGrpc.getGetScheduleMethod().getFullMethodName().equals(method)
+                || UniversityIntegrationServiceGrpc.getGetAttendanceResultMethod().getFullMethodName().equals(method);
         boolean identityMethod = UNIVERSITY_IDENTITY_METHODS.contains(method);
         boolean photoMethod = EnrollmentPhotoServiceGrpc.getGetEnrollmentPhotoMethod().getFullMethodName().equals(method);
         if (!attendanceMethod && !identityMethod && !photoMethod) {

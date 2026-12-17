@@ -78,6 +78,9 @@ class SubmitAttendanceGrpcContractTests {
     @Mock
     private SubmitAttendanceUseCase submitAttendance;
 
+    @Mock
+    private com.unibio.integration.application.service.AttendanceReconciliationService reconciliation;
+
     private ManagedChannel channel;
     private Server server;
     private GrpcSecurityProperties properties;
@@ -87,7 +90,7 @@ class SubmitAttendanceGrpcContractTests {
         properties = securityProperties();
         Clock clock = Clock.fixed(NOW, ZoneOffset.UTC);
         UniversityIntegrationGrpcController controller = new UniversityIntegrationGrpcController(
-                submitAttendance, new DispatchAssertionVerifier(properties, clock), qr -> "a".repeat(64));
+                submitAttendance, new DispatchAssertionVerifier(properties, clock), qr -> "a".repeat(64), reconciliation);
         ServiceIdentityInterceptor identityInterceptor = new ServiceIdentityInterceptor(
                 new ServiceIdentityVerifier(properties, clock));
 
@@ -108,7 +111,7 @@ class SubmitAttendanceGrpcContractTests {
 
     @Test
     void submitsAttendanceAndMapsConfirmedResult() {
-        when(submitAttendance.submit(any())).thenReturn(AttendanceDispatchResult.confirmed(
+        when(submitAttendance.submit(any(), any())).thenReturn(AttendanceDispatchResult.confirmed(
                 IntegrationSource.PULSE, "lesson-1", "Подтверждено"));
 
         SubmitAttendanceResponse response = authenticatedClient().submitAttendance(validRequest());
@@ -122,7 +125,7 @@ class SubmitAttendanceGrpcContractTests {
         assertThat(response.getMessage()).isEqualTo("Подтверждено");
 
         ArgumentCaptor<SubmitAttendanceCommand> command = ArgumentCaptor.forClass(SubmitAttendanceCommand.class);
-        verify(submitAttendance).submit(command.capture());
+        verify(submitAttendance).submit(command.capture(), any());
         assertThat(command.getValue().operationId()).isEqualTo(OPERATION_ID);
         assertThat(command.getValue().userId()).isEqualTo(USER_ID);
         assertThat(command.getValue().qrPayload()).isEqualTo(QR_PAYLOAD);
@@ -145,7 +148,7 @@ class SubmitAttendanceGrpcContractTests {
             AttendanceDispatchStatus status,
             AttendanceSource source,
             AttendanceResultCode code) {
-        when(submitAttendance.submit(any())).thenReturn(domainResult);
+        when(submitAttendance.submit(any(), any())).thenReturn(domainResult);
 
         SubmitAttendanceResponse response = authenticatedClient().submitAttendance(validRequest());
 
@@ -154,6 +157,22 @@ class SubmitAttendanceGrpcContractTests {
         assertThat(response.getResultCode()).isEqualTo(code);
         assertThat(response.hasReceipt()).isEqualTo(domainResult.receipt() != null);
         assertThat(response.getMessage()).isEqualTo(domainResult.message());
+    }
+
+    @Test
+    void resultLookupRequiresAttendanceIdentityAndNeverSubmits() {
+        var request = com.unibio.integration.grpc.contract.GetAttendanceResultRequest.newBuilder()
+                .setOperationId(OPERATION_ID.toString()).setUserId(USER_ID.toString())
+                .setOperationDigest(operationDigest(OPERATION_ID, USER_ID, QR_PAYLOAD)).build();
+        assertStatus(Status.Code.UNAUTHENTICATED, () -> client().getAttendanceResult(request));
+        var wrong = serviceClaims();
+        wrong.put("sub", "biometric-service");
+        assertStatus(Status.Code.PERMISSION_DENIED, () -> authenticatedClient(sign(SERVICE_KEY, wrong)).getAttendanceResult(request));
+        verifyNoInteractions(reconciliation, submitAttendance);
+        when(reconciliation.lookup(OPERATION_ID, USER_ID, request.getOperationDigest())).thenReturn(
+                AttendanceDispatchResult.confirmed(IntegrationSource.MOCK, "stored-receipt", null));
+        assertThat(authenticatedClient().getAttendanceResult(request).getReceipt()).isEqualTo("stored-receipt");
+        verifyNoInteractions(submitAttendance);
     }
 
     @Test
@@ -280,7 +299,7 @@ class SubmitAttendanceGrpcContractTests {
 
     @Test
     void mapsOperationConflictWithoutInternalDetails() {
-        when(submitAttendance.submit(any())).thenThrow(new IllegalArgumentException("sensitive conflict"));
+        when(submitAttendance.submit(any(), any())).thenThrow(new IllegalArgumentException("sensitive conflict"));
 
         assertThatThrownBy(() -> authenticatedClient().submitAttendance(validRequest()))
                 .isInstanceOfSatisfying(StatusRuntimeException.class, exception -> {
@@ -365,8 +384,11 @@ class SubmitAttendanceGrpcContractTests {
         claims.put("sub", USER_ID.toString());
         claims.put("jti", UUID.randomUUID().toString());
         claims.put("iat", NOW.minusSeconds(5).getEpochSecond());
-        claims.put("exp", NOW.plusSeconds(30).getEpochSecond());
-        claims.put("purpose", "attendance.dispatch");
+        claims.put("exp", NOW.plusSeconds(14).getEpochSecond());
+        claims.put("purpose", "attendance.dispatch.intent");
+        claims.put("session_binding", "a".repeat(64));
+        claims.put("template_version", UUID.randomUUID().toString());
+        claims.put("consent_id", UUID.randomUUID().toString());
         claims.put("environment", "mock");
         claims.put("operation_id", OPERATION_ID.toString());
         claims.put("operation_digest", operationDigest(OPERATION_ID, USER_ID, QR_PAYLOAD));

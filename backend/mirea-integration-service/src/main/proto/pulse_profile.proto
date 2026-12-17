@@ -1,0 +1,46 @@
+syntax = "proto3";
+
+package unibio.upstream.pulse.profile;
+option java_package = "com.unibio.integration.adapter.out.upstream.pulse.wire";
+option java_outer_classname = "PulseProfileWire";
+
+import "google/protobuf/wrappers.proto";
+
+// Внешняя схема из PULSE_GET_ME_INFO.md, не часть внутреннего API UniBio.
+message Request {
+  string app_url = 1;
+  google.protobuf.StringValue logour_url = 2; // JSON: logourUrl, опечатка в протоколе.
+}
+
+message Response {
+  oneof result {
+    Authorized authorized = 1;
+    NotAuthorized not_authorized = 2;
+  }
+}
+
+message Authorized {
+  User user = 1;
+  string logout_url = 2;
+}
+
+message User {
+  string user_id = 1;
+  string firstname = 2;
+  string lastname = 3;
+  google.protobuf.StringValue middlename = 4;
+  repeated Claim claims = 5;
+  string email = 6;
+  google.protobuf.StringValue user_preferences = 7;
+  optional string photo_url = 8;
+}
+
+message Claim {
+  string type = 1;
+  string value = 2;
+}
+
+message NotAuthorized {
+  string login_url = 1;
+  repeated Claim claims = 5;
+}

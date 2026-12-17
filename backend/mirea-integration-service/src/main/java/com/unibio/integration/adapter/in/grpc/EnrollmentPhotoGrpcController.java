@@ -1,6 +1,7 @@
 package com.unibio.integration.adapter.in.grpc;
 
 import com.google.protobuf.ByteString;
+import com.unibio.integration.application.port.out.MockBindingRepository;
 import com.unibio.integration.adapter.out.upstream.mock.MockUniversityIdentityProperties;
 import com.unibio.integration.grpc.contract.EnrollmentPhotoServiceGrpc;
 import com.unibio.integration.grpc.contract.EnrollmentPhotoSource;
@@ -21,16 +22,19 @@ import java.util.UUID;
 
 @GrpcService
 @RequiredArgsConstructor
-@ConditionalOnProperty(prefix = "unibio.integration", name = "mode", havingValue = "mock", matchIfMissing = true)
+@ConditionalOnProperty(prefix = "unibio.integration.identity", name = "mode", havingValue = "mock", matchIfMissing = true)
 public class EnrollmentPhotoGrpcController extends EnrollmentPhotoServiceGrpc.EnrollmentPhotoServiceImplBase {
     private final MockUniversityIdentityProperties identity;
+    private final MockBindingRepository bindings;
 
     @Override
     public void getEnrollmentPhoto(GetEnrollmentPhotoRequest request, StreamObserver<GetEnrollmentPhotoResponse> observer) {
         try {
-            UUID.fromString(request.getSubjectId());
-            if (!identity.getIssuer().equals(request.getUniversityIssuer())
-                    || !identity.getExternalSubject().equals(request.getExternalSubject())) {
+            UUID owner = UUID.fromString(request.getSubjectId());
+            if (!owner.toString().equals(request.getSubjectId())
+                    || !identity.getIssuer().equals(request.getUniversityIssuer())
+                    || !identity.getExternalSubject().equals(request.getExternalSubject())
+                    || !bindings.hasCurrentBinding(owner, request.getUniversityIssuer(), request.getExternalSubject())) {
                 observer.onError(Status.NOT_FOUND.withDescription("Authorized photo is unavailable").asRuntimeException());
                 return;
             }

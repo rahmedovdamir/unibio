@@ -21,6 +21,14 @@ public class MockUniversityIdentityProperties {
     private String issuer = "mock.identity.unibio.local";
     private String externalSubject = "mock-student-001";
     private String displayName = "Mock Student";
+    public void setIssuer(String issuer) {
+        if (issuer == null || issuer.isBlank() || !issuer.equals(issuer.strip())
+                || "urn:unibio:provider:pulse".equalsIgnoreCase(issuer)) {
+            throw new IllegalArgumentException("Invalid mock issuer");
+        }
+        this.issuer = issuer;
+    }
+
     private Duration authorizationCodeTtl = Duration.ofMinutes(2);
     private Duration profileReferenceTtl = Duration.ofMinutes(1);
 }

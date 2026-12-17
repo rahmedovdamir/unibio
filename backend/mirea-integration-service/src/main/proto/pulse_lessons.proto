@@ -1,0 +1,19 @@
+syntax = "proto3";
+package unibio.upstream.pulse.lessons;
+option java_package = "com.unibio.integration.adapter.out.upstream.pulse.wire";
+option java_outer_classname = "PulseLessonsWire";
+import "google/protobuf/timestamp.proto";
+// Публичные codecs lV/dV/pV/hV/FE/_V из shared-iWTtjNn6.js.
+message Date { int32 year = 1; int32 month = 2; int32 day = 3; }
+message Request { Date date = 2; }
+message Response { repeated StudentLesson student_lesson_info = 2; }
+message StudentLesson { Lesson lesson_compact = 3; }
+message Discipline { string id = 1; string title = 2; }
+message Lesson {
+  string id = 1;
+  Discipline discipline = 4;
+  google.protobuf.Timestamp start = 2;
+  google.protobuf.Timestamp end = 3;
+  bool is_preview = 9;
+  bool was_attempted_to_be_deleted = 12;
+}

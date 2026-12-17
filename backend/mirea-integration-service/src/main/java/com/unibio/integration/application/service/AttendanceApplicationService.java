@@ -3,6 +3,9 @@ package com.unibio.integration.application.service;
 import com.unibio.integration.application.port.in.SubmitAttendanceCommand;
 import com.unibio.integration.application.port.in.SubmitAttendanceUseCase;
 import com.unibio.integration.application.port.out.UniversityAttendancePort;
+import com.unibio.integration.application.port.out.DispatchAuthorizationPort;
+import com.unibio.integration.application.port.out.DispatchAuthorizationPort.Intent;
+import com.unibio.integration.application.port.out.DispatchAuthorizationPort.Decision;
 import com.unibio.integration.application.port.out.UpstreamOperationRepository;
 import com.unibio.integration.domain.model.AttendanceDispatchResult;
 import com.unibio.integration.domain.model.AttendanceOperationDigest;
@@ -22,10 +25,16 @@ public class AttendanceApplicationService implements SubmitAttendanceUseCase {
 
     private final UniversityAttendancePort universityAttendance;
     private final UpstreamOperationRepository operations;
+    private final DispatchAuthorizationPort authorization;
+    private final java.time.Clock clock;
 
     @Override
-    public AttendanceDispatchResult submit(SubmitAttendanceCommand command) {
+    public AttendanceDispatchResult submit(SubmitAttendanceCommand command, Intent intent) {
         String digest = AttendanceOperationDigest.of(command.operationId(), command.userId(), command.qrPayload());
+        if (intent == null || !command.userId().equals(intent.subjectId()) || !command.operationId().equals(intent.operationId())
+                || !digest.equals(intent.digest()) || !"mock".equals(intent.environment())) {
+            throw new IllegalArgumentException("Dispatch intent does not match");
+        }
         var existing = operations.findById(command.operationId());
         if (existing.isPresent()) {
             existing.get().requireSameRequest(command.userId(), digest);
@@ -33,7 +42,7 @@ public class AttendanceApplicationService implements SubmitAttendanceUseCase {
         }
 
         UpstreamOperation operation = UpstreamOperation.dispatching(
-                command.operationId(), command.userId(), digest, Instant.now());
+                command.operationId(), command.userId(), digest, clock.instant());
         if (!operations.start(operation)) {
             return operations.findById(command.operationId())
                     .map(found -> {
@@ -48,7 +57,16 @@ public class AttendanceApplicationService implements SubmitAttendanceUseCase {
 
         AttendanceDispatchResult result;
         try {
-            result = universityAttendance.submit(command);
+            Decision decision = authorization.authorize(intent);
+            result = switch (decision) {
+                case AUTHORIZED -> clock.instant().isBefore(intent.expiresAt()) ? universityAttendance.submit(command)
+                        : AttendanceDispatchResult.rejected(IntegrationSource.INTEGRATION,
+                                AttendanceResultCode.AUTH_REQUIRED, "Срок разрешения истёк до начала вызова");
+                case DENIED -> AttendanceDispatchResult.rejected(IntegrationSource.INTEGRATION,
+                        AttendanceResultCode.AUTH_REQUIRED, "Действующее разрешение отсутствует");
+                case UNKNOWN -> AttendanceDispatchResult.unknown(IntegrationSource.INTEGRATION, AttendanceResultCode.UNKNOWN,
+                        "Результат авторизации неизвестен. Повтор записи запрещён");
+            };
         } catch (Exception exception) {
             log.error(
                     "Ошибка интеграции посещаемости: operationId={}, type={}",
@@ -59,7 +77,6 @@ public class AttendanceApplicationService implements SubmitAttendanceUseCase {
                     AttendanceResultCode.UNKNOWN,
                     "Результат отметки неизвестен. Автоматический повтор запрещён");
         }
-        return operations.complete(operation.complete(result, Instant.now())).toResult();
+        return operations.complete(operation.complete(result, clock.instant())).toResult();
     }
 }
-

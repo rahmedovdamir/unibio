@@ -43,6 +43,14 @@ unibio:
         audience: ${DISPATCH_ASSERTION_AUDIENCE:mirea-integration-service}
         signing-key: ${DISPATCH_ASSERTION_SIGNING_KEY:bG9jYWwtZGlzcGF0Y2gtYXNzZXJ0aW9uLWtleS0zMi1ieXRlcw==}
         max-token-ttl: ${DISPATCH_ASSERTION_MAX_TOKEN_TTL:60s}
+    dispatch-biometric:
+      mtls-required: ${INTEGRATION_VERIFICATION_MTLS_REQUIRED:false}
+      ca: ${INTEGRATION_VERIFICATION_CA:}
+      certificate: ${INTEGRATION_VERIFICATION_CERT:}
+      private-key: ${INTEGRATION_VERIFICATION_KEY:}
+      host: ${BIOMETRIC_GRPC_HOST:localhost}
+      port: ${BIOMETRIC_GRPC_PORT:9094}
+      signing-key: ${DISPATCH_AUTHORIZER_SIGNING_KEY:bG9jYWwtZGlzcGF0Y2gtYXV0aG9yaXplci1rZXktMzItYnl0ZXM=}
     pulse:
       base-url: ${PULSE_BASE_URL:https://pulse.mirea.ru}
       allowed-hosts: ${PULSE_ALLOWED_HOSTS:pulse.mirea.ru,attendance-app.mirea.ru,attendance.mirea.ru,att.mirea.ru}
@@ -52,6 +60,11 @@ unibio:
       key: ${SESSION_ENCRYPTION_KEY:MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
       key-ref: ${SESSION_ENCRYPTION_KEY_REF:local-dev-v1}
     identity:
+      mode: ${MIREA_AUTH_MODE:${MIREA_INTEGRATION_MODE:mock}}
+      pulse:
+        pulse: ${PULSE_AUTH_ORIGIN:https://pulse.mirea.ru}
+        sso: ${PULSE_SSO_ORIGIN:https://sso.mirea.ru}
+        callback-path: ${PULSE_CALLBACK_PATH:/api/mireaauth}
       mock:
         mfa-required: ${MIREA_MOCK_MFA_REQUIRED:true}
         authorization-endpoint: ${MIREA_MOCK_AUTHORIZATION_ENDPOINT:http://localhost:8082/mock/sso/authorize}
@@ -63,6 +76,25 @@ unibio:
         profile-reference-ttl: ${MIREA_MOCK_PROFILE_REFERENCE_TTL:1m}
 
 management:
+  tracing:
+    enabled: ${UNIBIO_TELEMETRY_ENABLED:false}
+    sampling:
+      probability: ${UNIBIO_TRACE_SAMPLE:0.1}
+  otlp:
+    logging:
+      export:
+        enabled: false
+    tracing:
+      export:
+        enabled: ${UNIBIO_TELEMETRY_ENABLED:false}
+      endpoint: ${UNIBIO_OTLP_TRACES_URL:http://127.0.0.1:4318/v1/traces}
+    metrics:
+      export:
+        enabled: ${UNIBIO_TELEMETRY_ENABLED:false}
+        url: ${UNIBIO_OTLP_METRICS_URL:http://127.0.0.1:4318/v1/metrics}
+  metrics:
+    tags:
+      service: ${spring.application.name}
   endpoints:
     web:
       exposure:
