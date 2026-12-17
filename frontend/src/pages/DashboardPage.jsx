@@ -1,4 +1,4 @@
-import { Icon, ErrorNotice, Notice, PageTitle, Panel, Pill, RouteLink, Skeleton } from '../components/index.js';
+import { ScannerArt, Icon, ErrorNotice, Notice, PageTitle, Panel, Pill, RouteLink, Skeleton } from '../components/index.js';
 import { dayLabel, dayMoscow } from '../services/dates.js';
 import { profileReady, profileState } from '../features/biometrics/profileState.js';
 import { Upcoming } from '../features/schedule/Agenda.jsx';
@@ -18,6 +18,7 @@ export function Dashboard({ name, profile, recent, go }) {
         <div className="row"><RouteLink className="button" to="/scan" go={go}><Icon name="scan" />Сканировать QR</RouteLink>
           {!ready && <RouteLink className="text-button" to="/profile" go={go}>Подготовить профиль <Icon name="arrow" size={17} /></RouteLink>}</div>
       </div>
+      <ScannerArt />
     </section>
     <div className="split dashboard-grid">
       <Panel title="Биометрический профиль" icon="shield" intro="Ваш доступ к проверке">

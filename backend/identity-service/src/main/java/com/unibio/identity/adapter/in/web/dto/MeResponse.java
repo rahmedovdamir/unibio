@@ -16,6 +16,7 @@ public record MeResponse(
         Instant createdAt,
         String issuer,
         String displayName,
+        String photoUrl,
         IdentitySource source) {
 
     public static MeResponse from(AuthenticatedUser currentUser) {
@@ -26,6 +27,7 @@ public record MeResponse(
                 currentUser.user().createdAt(),
                 currentUser.externalAccount().issuer(),
                 currentUser.externalAccount().displayName(),
+                currentUser.externalAccount().source() == IdentitySource.PULSE ? "/api/v1/biometrics/me/photo" : null,
                 currentUser.externalAccount().source());
     }
 }

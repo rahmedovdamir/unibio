@@ -43,6 +43,23 @@
         "security": []
       }
     },
+    "/biometrics/me/photo": {
+      "get": {
+        "summary": "Get the current Pulse user's account photo",
+        "responses": {
+          "200": {
+            "description": "Account avatar, not cached",
+            "content": {
+              "image/jpeg": {},
+              "image/png": {}
+            }
+          },
+          "401": { "description": "Authentication required" },
+          "404": { "description": "No supported avatar" },
+          "default": { "description": "Photo unavailable or request rejected" }
+        }
+      }
+    },
     "/biometrics/me": {
       "get": {
         "summary": "Get own profile status",

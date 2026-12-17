@@ -24,6 +24,8 @@ class PulseHttpLoginFlowTests {
     private HttpServer ssoServer;
     private PulseLoginProperties properties;
     private String mode = "otp";
+    private String photoType = "image/jpeg";
+    private byte[] image = {(byte) 0xff, (byte) 0xd8, (byte) 0xff, 1};
     private int callbacks;
     private int profiles;
 
@@ -61,8 +63,7 @@ class PulseHttpLoginFlowTests {
                         else html = context("login-otp", "/realms/mirea/login-actions/otp");
                     }
                     case "/s3/b-photos/fixture-stable-id" -> {
-                        byte[] image = new byte[] {1, 2, 3};
-                        exchange.getResponseHeaders().set("Content-Type", "image/jpeg");
+                        exchange.getResponseHeaders().set("Content-Type", photoType);
                         exchange.sendResponseHeaders(200, image.length); exchange.getResponseBody().write(image); return;
                     }
                     case "/rtu_tc.attendance.api.LessonService/GetAvailableLessonsOfVisitingLogs" -> {
@@ -158,7 +159,11 @@ class PulseHttpLoginFlowTests {
         var credentials = new java.util.LinkedHashMap<>(authenticated.context());
         credentials.put("__pulse_user_id", authenticated.subject());
         var external = new com.unibio.integration.domain.model.ExternalSession(java.util.UUID.randomUUID(), java.time.Instant.now().plusSeconds(60), credentials);
-        assertThat(flow().enrollmentPhoto(external)).containsExactly((byte)1, (byte)2, (byte)3);
+        assertThat(flow().enrollmentPhoto(external)).containsExactly(image);
+        photoType = "application/octet-stream";
+        assertThat(flow().enrollmentPhoto(external)).containsExactly(image);
+        image = "<html>".getBytes(StandardCharsets.US_ASCII);
+        assertThatThrownBy(() -> flow().enrollmentPhoto(external)).isInstanceOf(UniversityIdentityException.class);
         assertThat(credentials).containsEntry("__pulse_display_name", "Student Fixture");
         assertThat(credentials).doesNotContainKey("photoUrl");
         credentials.put("__pulse_user_id", "another-subject");

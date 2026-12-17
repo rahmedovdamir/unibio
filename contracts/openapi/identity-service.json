@@ -557,6 +557,10 @@
           "issuer": {
             "type": "string"
           },
+          "photoUrl": {
+            "enum": ["/api/v1/biometrics/me/photo", null],
+            "description": "Session-bound avatar path for Pulse. The upstream URL is never exposed."
+          },
           "displayName": {
             "type": "string"
           },

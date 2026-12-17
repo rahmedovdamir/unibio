@@ -1,5 +1,6 @@
 const messages = {
   AUTH_REQUIRED: 'Сеанс завершён. Войдите снова.',
+  MFA_REQUESTED_AGAIN: 'Неверный код. Проверьте цифры и попробуйте ещё раз.',
   EXTERNAL_AUTH_FAILED: 'Вход не подтверждён. Попробуйте ещё раз.',
   LOGIN_ATTEMPT_EXPIRED: 'Срок входа истёк. Начните новый вход.',
   LOGIN_ATTEMPT_REPLAYED: 'Этот шаг уже использован. Начните новый вход.',

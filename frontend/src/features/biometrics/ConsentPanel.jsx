@@ -6,7 +6,7 @@ import { ActionButton, ErrorNotice, Panel, Pill, Skeleton } from '../../componen
 
 const consentStates = { VALID: 'Действует', EXPIRED: 'Срок истёк', OUTDATED: 'Нужна новая версия', REVOKED: 'Отозвано', NONE: 'Не оформлено' };
 
-export function ConsentPanel({ profile, refresh, control }) {
+export function ConsentPanel({ profile, refresh, compact = false, onRevoke }) {
   const doc = useLoad(api.consentDoc);
   const [acceptedHash, setAcceptedHash] = useState(null);
   const accepted = Boolean(doc.data?.hash) && acceptedHash === doc.data.hash;
@@ -15,17 +15,17 @@ export function ConsentPanel({ profile, refresh, control }) {
   const [error, setError] = useState(null);
   const mutation = useMutation();
   const valid = profile?.consentState === 'VALID';
-  return <Panel title="Согласие на биометрическую проверку" icon="file" intro="Цель: подтверждение личности для отметки">
-    <Pill kind={valid ? 'positive' : 'neutral'}>{consentStates[profile?.consentState] || 'Проверяем'}</Pill>
+  const status = <Pill kind={valid ? 'positive' : 'neutral'}>{consentStates[profile?.consentState] || 'Проверяем'}</Pill>;
+  const contents = <>
     {doc.loading && <Skeleton rows={2} />}
-    {valid && doc.data && <ConsentCheck document={doc.data} biometric readOnly />}
-    {receipt && <p className="muted">Согласие подтверждено {new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeZone: 'Europe/Moscow' }).format(new Date(receipt.grantedAt))}.
+    {valid && doc.data && <ConsentCheck document={doc.data} biometric readOnly onRevoke={onRevoke} />}
+    {receipt && valid && <p className="muted">Согласие подтверждено {new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeZone: 'Europe/Moscow' }).format(new Date(receipt.grantedAt))}.
       Срок: до {new Intl.DateTimeFormat('ru-RU', { dateStyle: 'medium', timeZone: 'Europe/Moscow' }).format(new Date(receipt.expiresAt))}.</p>}
     <ErrorNotice error={error || doc.error} />
     {doc.error && <ActionButton className="secondary" onClick={doc.refresh}>Обновить документ</ActionButton>}
     {!valid && doc.data?.source === profile?.source && profile && <div className="stack">
       <ConsentCheck document={doc.data} accepted={accepted} onChange={setAccepted} biometric />
-      <ActionButton icon="check" disabled={!accepted || mutation.busy} onClick={() => mutation.run(async signal => {
+      {(!compact || accepted) && <ActionButton icon="check" disabled={!accepted || mutation.busy} onClick={() => mutation.run(async signal => {
         setError(null);
         try {
           const value = await api.consent(doc.data, signal);
@@ -34,8 +34,12 @@ export function ConsentPanel({ profile, refresh, control }) {
           setAccepted(false);
           refresh();
         } catch (failure) { if (!signal.aborted) setError(failure); }
-      })}>{mutation.busy ? 'Сохраняем…' : 'Принять согласие'}</ActionButton>
+      })}>{mutation.busy ? 'Сохраняем…' : 'Принять согласие'}</ActionButton>}
     </div>}
-    {valid && control}
+  </>;
+  if (compact) return <div className="consent-row">{contents}{status}</div>;
+  return <Panel title="Согласие на биометрическую проверку" icon="file" intro="Цель: подтверждение личности для отметки">
+    {status}
+    {contents}
   </Panel>;
 }

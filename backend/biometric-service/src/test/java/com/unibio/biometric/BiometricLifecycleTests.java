@@ -65,6 +65,21 @@ class BiometricLifecycleTests {
     @MockitoBean BiometricEnginePort engine;
     @MockitoBean Clock clock;
 
+    @Test void photoUsesOnlyAuthenticatedPulseAccount() throws Exception {
+        mvc.perform(get(BASE + "/me/photo")).andExpect(status().isUnauthorized());
+        mvc.perform(get(BASE + "/me/photo").cookie(COOKIE)).andExpect(status().isNotFound());
+        verifyNoInteractions(photos);
+        var pulse = new Actor(SUBJECT, ACTOR.sessionBinding(), ACTOR.authorizationExpiresAt(),
+                "urn:unibio:provider:pulse", "fixture-pulse-account", "PULSE");
+        when(identity.resolve(COOKIE.getValue())).thenReturn(Optional.of(pulse));
+        byte[] jpeg = {(byte) 0xff, (byte) 0xd8, (byte) 0xff, 1};
+        when(photos.get(pulse)).thenReturn(new EnrollmentPhotoPort.Photo(jpeg, "PULSE"));
+        mvc.perform(get(BASE + "/me/photo").cookie(COOKIE)).andExpect(status().isOk())
+                .andExpect(header().string("Cache-Control", "no-store"))
+                .andExpect(content().contentType("image/jpeg")).andExpect(content().bytes(jpeg));
+        verify(photos).get(pulse);
+    }
+
     @Test void pulseStatusIsAvailableWithoutAcceptingMockConsent() {
         var pulse = new Actor(UUID.randomUUID(), "c".repeat(64), INITIAL.plusSeconds(60),
                 "urn:unibio:provider:pulse", "fixture-pulse-account", "PULSE");

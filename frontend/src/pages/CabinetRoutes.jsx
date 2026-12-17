@@ -1,7 +1,7 @@
 import { useCallback, useState } from 'react';
 import { api, isId } from '../services/api.js';
 import { useLoad } from '../services/requestHooks.js';
-import { Empty, ErrorNotice, PageTitle, Panel, RouteLink } from '../components/index.js';
+import { Empty, ErrorNotice, Icon, ScannerArt, PageTitle, Panel, RouteLink } from '../components/index.js';
 import { CabinetLayout } from '../layouts/CabinetLayout.jsx';
 import { Dashboard } from './DashboardPage.jsx';
 import { Agenda } from '../features/schedule/Agenda.jsx';
@@ -23,7 +23,7 @@ function MockCabinetRoutes({ user, path, go, logout, error, fixture, batchBuild 
   const name = user.displayName === 'Mock Student' ? 'Тестовый студент' : (user.displayName || 'Студент');
 
   const current = restore ? '/profile' : id && isId(id) ? '/scan' : path;
-  return <CabinetLayout name={name} admin={admin} current={current} path={path} go={go} logout={logout}>
+  return <CabinetLayout name={name} user={user} admin={admin} current={current} path={path} go={go} logout={logout}>
         {error && <ErrorNotice error={error} />}
         {path === '/' ? <Dashboard name={name} go={go} profile={profile} recent={recent} />
           : path === '/schedule' ? <Agenda />
@@ -44,21 +44,29 @@ function PulseCabinet({ user, path, go, logout, error }) {
   const profile = useLoad(useCallback(signal => path.startsWith('/profile') || path === '/data' ? api.profile(signal) : Promise.resolve(null), [path]));
   const match = /^\/profile\/(enrollments|renewals)\/([a-f0-9-]+)$/i.exec(path);
   const restore = match && isId(match[2]) ? { kind: match[1], id: match[2] } : null;
-  const sections = {
-    '/schedule': ['Расписание', 'Ваши занятия из Pulse.'],
-    '/profile': ['Биометрический профиль', 'Согласие и регистрация по фото МИРЭА и камере.'],
-    '/scan': ['Отметиться на занятии', 'Проверка чтения QR на локальном стенде.'],
-    '/data': ['Мои данные', 'Просмотр и отзыв согласий, управление профилем и сеансом.'],
-  };
-  const section = sections[path];
-  return <CabinetLayout name={user.displayName || 'Аккаунт МИРЭА'} source="PULSE" current={path} path={path} go={go} logout={logout}>
+  const services = [
+    ['/schedule', 'calendar', 'Расписание', 'Занятия на день и неделю'],
+    ['/profile', 'profile', 'Биометрия', 'Регистрация и проверка профиля'],
+    ['/data', 'shield', 'Мои данные', 'Согласия и управление данными'],
+  ];
+  return <CabinetLayout name={user.displayName || 'Аккаунт МИРЭА'} user={user} current={restore ? '/profile' : path} path={path} go={go} logout={logout}>
     <ErrorNotice error={error} />
-    {!['/profile', '/schedule', '/data'].includes(path) && !restore && <PageTitle title={section ? section[0] : 'Личный кабинет'} description={section ? undefined : 'Ваш аккаунт МИРЭА подключён'} />}
-    {path === '/schedule' ? <Agenda /> : path === '/profile' || restore ? <Biometric profile={profile} refresh={profile.refresh} fixture={null} go={go} restore={restore} /> : path === '/data' ? <DataControls profile={profile} refresh={profile.refresh} logout={logout} /> : path === '/scan' ? <ReadOnlyScanner /> : section ? <Panel><Empty icon="lock" title="Раздел готовится к подключению" text={section[1]}
-      action={<RouteLink className="button secondary" to="/" go={go}>На главную</RouteLink>} /></Panel>
-      : <><section className="account-summary"><div><span className="account-monogram">М</span><h2>{user.displayName || 'Аккаунт МИРЭА'}</h2><p className="muted">Вход через Pulse подтверждён</p></div>
-        <p>Сессия активна до {new Date(user.expiresAt).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit' })}</p></section>
-        <div className="service-links">{Object.entries(sections).map(([href, [title, text]]) => <RouteLink key={href} to={href} go={go}><h2>{title}</h2><p>{text}</p></RouteLink>)}</div></>}
+    {path === '/scan' && <PageTitle title="Отметиться на занятии" />}
+    {path === '/schedule' ? <Agenda /> : path === '/profile' || restore ? <Biometric profile={profile} refresh={profile.refresh} fixture={null} go={go} restore={restore} /> : path === '/data' ? <DataControls profile={profile} refresh={profile.refresh} logout={logout} /> : path === '/scan' ? <ReadOnlyScanner />
+      : <>
+        <PageTitle title="Личный кабинет" description={user.displayName || 'Аккаунт МИРЭА'} />
+        <section className="hero">
+          <div className="hero-content"><h2>Отметка по QR</h2>
+            <p>Проверьте QR-код занятия с помощью камеры. На стенде посещаемость не записывается.</p>
+            <RouteLink className="button" to="/scan" go={go}><Icon name="scan" />Сканировать QR</RouteLink>
+          </div>
+          <ScannerArt />
+        </section>
+        <div className="service-links">{services.map(([href, icon, title, text]) =>
+          <RouteLink key={href} to={href} go={go}>
+            <Icon name={icon} size={32} /><Icon name="arrow" /><h2>{title}</h2><p>{text}</p>
+          </RouteLink>)}</div>
+      </>}
   </CabinetLayout>;
 }
 

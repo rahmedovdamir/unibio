@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { ActionButton } from './Actions.jsx';
 
-export function ConsentCheck({ document, accepted, onChange, biometric = false, readOnly = false }) {
+export function ConsentCheck({ document, accepted, onChange, biometric = false, readOnly = false, onRevoke, disabled = false }) {
   const [open, setOpen] = useState(false);
   const dialog = useRef(null);
   const trigger = useRef(null);
@@ -22,8 +22,9 @@ export function ConsentCheck({ document, accepted, onChange, biometric = false, 
   }, [open]);
   return <>
     <div className="check-label consent-check">
-      {!readOnly && <input id={id} type="checkbox" checked={accepted} onChange={event => onChange(event.target.checked)} />}
-      <div>{!readOnly && <label htmlFor={id}>Даю </label>}<button ref={trigger} type="button" className="document-link" onClick={() => setOpen(true)}>{title.toLowerCase()}</button></div>
+      {(!readOnly || onRevoke) && <input id={id} type="checkbox" disabled={disabled} aria-label={title} checked={readOnly || accepted}
+        onChange={readOnly ? onRevoke : event => onChange(event.target.checked)} />}
+      <div><button ref={trigger} type="button" className="document-link" onClick={() => setOpen(true)}>{readOnly ? title : 'Даю ' + title.toLowerCase()}</button></div>
     </div>
     {open && <dialog ref={dialog} className="consent-dialog" aria-labelledby={id + '-title'}
       onCancel={event => { event.preventDefault(); setOpen(false); }}>

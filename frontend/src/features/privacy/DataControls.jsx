@@ -4,7 +4,7 @@ import { api } from '../../services/api.js';
 import { useLoad, useMutation } from '../../services/requestHooks.js';
 import { profileState } from '../biometrics/profileState.js';
 import { ConsentPanel } from '../biometrics/ConsentPanel.jsx';
-import { ActionButton, ConfirmDialog, Empty, ErrorNotice, Icon, Notice, PageTitle, Panel, Pill, Skeleton } from '../../components/index.js';
+import { ActionButton, ConfirmDialog, ErrorNotice, Icon, Notice, PageTitle, Panel, Pill, Skeleton } from '../../components/index.js';
 
 export function DataControls({ profile, refresh, logout }) {
   const account = useLoad(api.accountConsent);
@@ -47,25 +47,27 @@ export function DataControls({ profile, refresh, logout }) {
     <PageTitle crumb="Настройки" title="Согласия и данные" description="Управляйте согласиями, биометрическим профилем и сеансом." />
     {note && <Notice>{note}</Notice>}
     <ErrorNotice error={error || profile.error} />
-    <div className="split">
-      <Panel title="Доступ к аккаунту" icon="lock" intro="Цель: вход в студенческий кабинет">
-        {account.loading ? <Skeleton rows={2} /> : account.data && <ConsentCheck document={account.data} readOnly />}
-        {account.error && <ErrorNotice error={account.error} />}
-        <p className="muted">Отзыв согласия завершит все ваши локальные сессии UniBio. При следующем входе потребуется новое подтверждение.</p>
-        <ActionButton className="danger-outline" onClick={() => setDialog('account-revoke')}>Отозвать согласие на данные аккаунта</ActionButton>
-        <ActionButton className="secondary" icon="logout" onClick={logout}>Выйти из кабинета</ActionButton>
-      </Panel>
-      <ConsentPanel profile={data} refresh={refresh} control={data?.consentId
-        ? <ActionButton className="danger-outline" onClick={() => setDialog('revoke')}>Отозвать согласие</ActionButton> : null} />
-    </div>
-    <Panel title="Удаление биометрического профиля" icon="shield">
+    <Panel title="Согласия" icon="file" intro="Нажмите на название, чтобы прочитать документ. Снимите галочку, чтобы отозвать согласие.">
+      <div className="consent-list">
+        <div className="consent-row">
+          {account.loading ? <Skeleton rows={2} /> : account.data && <>
+            <ConsentCheck document={account.data} readOnly onRevoke={() => setDialog('account-revoke')} />
+            <Pill kind="positive">Действует</Pill>
+          </>}
+          <ErrorNotice error={account.error} />
+        </div>
+        <ConsentPanel profile={data} refresh={refresh} compact onRevoke={data?.consentId ? () => setDialog('revoke') : undefined} />
+      </div>
+    </Panel>
+    <Panel title="Биометрический профиль" icon="shield">
       <Pill kind={tone}>{label}</Pill>
       <p className="muted">Удаление отключает проверку по текущему профилю. Оно не отзывает согласие на вход и не отменяет уже подтверждённые операции.</p>
       {data && !['NOT_REGISTERED', 'DELETED', 'REVOKED'].includes(data.state)
         ? <ActionButton className="danger-outline" onClick={() => setDialog('delete')}>Удалить профиль</ActionButton>
-        : !profile.loading && <Empty icon="profile" title="Активного профиля нет" />}
+        : null}
       <button type="button" className="text-button" onClick={refresh}>Обновить состояние <Icon name="refresh" size={16} /></button>
     </Panel>
+    <ActionButton className="secondary" icon="logout" onClick={logout}>Выйти из кабинета</ActionButton>
     {dialog && <ConfirmDialog title={dialog === 'account-revoke' ? 'Отозвать согласие на данные аккаунта?' : dialog === 'revoke' ? 'Отозвать согласие?' : 'Удалить профиль?'}
       text={dialog === 'account-revoke' ? 'Все локальные сеансы UniBio будут завершены. Для следующего входа потребуется снова принять согласие.' : dialog === 'revoke' ? 'Текущая проверка и незавершённые попытки перестанут действовать. Для новой регистрации понадобится новое согласие.'
         : 'Эталон и связанные незавершённые проверки станут недоступны. Для следующей отметки потребуется новая регистрация.'}

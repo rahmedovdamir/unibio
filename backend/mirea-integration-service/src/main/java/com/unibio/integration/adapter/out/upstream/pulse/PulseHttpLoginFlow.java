@@ -123,10 +123,13 @@ public class PulseHttpLoginFlow implements PulseLoginFlow {
         if (!sameOrigin(photo, properties.getPulse()) || photo.getUserInfo() != null || photo.getFragment() != null
                 || !photo.getPath().equals("/s3/b-photos/" + profile.externalSubject())) throw new UniversityIdentityException();
         var response = session.send(photo, null, "", 1024 * 1024);
-        if (response.status() != 200 || !Set.of("image/jpeg", "image/png").contains(response.type().split(";", 2)[0].strip())) {
-            throw new UniversityIdentityException();
-        }
-        return response.body();
+        // Хранилище может отдавать фото как файл без графического Content-Type.
+        byte[] image = response.body();
+        boolean jpeg = image.length >= 3 && image[0] == (byte) 0xff && image[1] == (byte) 0xd8 && image[2] == (byte) 0xff;
+        boolean png = image.length >= 8 && ByteBuffer.wrap(image).getLong() == 0x89504e470d0a1a0aL;
+        if (response.status() != 200 || !(jpeg || png)) throw new UniversityIdentityException();
+        LOG.info("Pulse photo accepted format={} imageHeader={}", jpeg ? "jpeg" : "png", response.type().startsWith("image/"));
+        return image;
     }
 
     private Result finish(Session session, Page page) {
@@ -157,6 +160,7 @@ public class PulseHttpLoginFlow implements PulseLoginFlow {
             if (!field.isEmpty()) {
                 if (booleanValue(page.text(), "isEnrollment") || booleanValue(page.text(), "phoneNotRegistered")
                         || booleanValue(page.text(), "noPhoneNumber")) return required();
+                LOG.info("Pulse MFA requested again={}", session.context.containsKey("field"));
                 requireSsoAction(form.action());
                 var data = new LinkedHashMap<>(form.fields());
                 if (!field.equals("otp")) data.put("login", "true");
