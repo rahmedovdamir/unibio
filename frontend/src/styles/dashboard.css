@@ -1,0 +1,11 @@
+.today { display: flex; align-items: center; gap: 8px; padding: 8px 12px; background: #fff; border: 1px solid var(--rail);
+  color: #435879; font-size: 13px; border-radius: 8px; white-space: nowrap; }
+.hero { padding: 32px; border-radius: 8px; background: #edf3fd; border-left: 3px solid var(--blue); }
+.hero-content { display: grid; gap: 10px; min-width: 0; }
+.hero .icon-tile { background: #dfeaff; }
+.hero h2 { font-size: clamp(24px, 3.5vw, 31px); }
+.hero p { font-size: 15px; color: #436080; max-width: 52ch; }
+.hero .row { margin-top: 5px; }
+.scanner-art { width: 100%; max-width: 308px; display: block; justify-self: center; }
+.split { display: grid; gap: 20px; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+.dashboard-grid { grid-template-columns: minmax(0, .88fr) minmax(0, 1.12fr); align-items: stretch; }

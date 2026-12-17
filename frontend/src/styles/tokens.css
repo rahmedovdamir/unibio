@@ -1,0 +1,10 @@
+:root {
+  font-family: "Segoe UI", "Aptos", -apple-system, BlinkMacSystemFont, "Segoe UI", Arial, sans-serif;
+  color: #162740; background: #f8f9fb; color-scheme: light; font-synthesis: none;
+  --paper: #fff; --canvas: #f8f9fb; --ink: #162740; --muted: #526378;
+  --rail: #e0e7f0; --blue: #2f5fc4; --blue-deep: #153b83; --accent-soft: #edf4ff;
+  --good: #146449; --good-bg: #e9f7ef; --warn: #76541d; --warn-bg: #fff5df;
+  --bad: #a33439; --bad-bg: #fff0ef; --shadow: none;
+  --round: 8px; --speed: 180ms;
+  -webkit-font-smoothing: antialiased;
+}

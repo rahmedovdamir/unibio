@@ -1,0 +1,195 @@
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { ActionButton, Icon, Notice } from '../../components/index.js';
+import { acceptQr } from './qr.js';
+
+const cameraMessages = {
+  NotAllowedError: 'Не удалось получить разрешение камеры. Проверьте настройки браузера и попробуйте снова.',
+  NotFoundError: 'Камера не найдена. Подключите устройство или введите QR вручную.',
+  NotReadableError: 'Камера занята или недоступна. Закройте другие приложения и попробуйте снова.',
+  OverconstrainedError: 'Эта камера недоступна. Выберите другую.',
+};
+
+function useCamera(facing) {
+  const video = useRef(null);
+  const stream = useRef(null);
+  const generation = useRef(0);
+  const requesting = useRef(false);
+  const [state, setState] = useState({ status: 'idle', note: '' });
+  const [devices, setDevices] = useState([]);
+  const stop = useCallback((note = '') => {
+    generation.current += 1;
+    requesting.current = false;
+    const running = stream.current;
+    stream.current = null;
+    running?.getTracks().forEach(track => { track.onended = null; track.stop(); });
+    if (video.current) video.current.srcObject = null;
+    setState({ status: 'idle', note: typeof note === 'string' ? note : '' });
+  }, []);
+  const start = useCallback(async (deviceId) => {
+    stop();
+    const id = generation.current;
+    if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
+      setState({ status: 'error', note: 'Камере нужен защищённый HTTPS и современный браузер.' });
+      return;
+    }
+    requesting.current = true;
+    setState({ status: 'starting', note: '' });
+    try {
+      const incoming = await navigator.mediaDevices.getUserMedia({ audio: false, video: deviceId
+        ? { deviceId: { exact: deviceId }, width: { ideal: 900 } }
+        : { facingMode: { ideal: facing }, width: { ideal: 900 } } });
+      if (id !== generation.current || !video.current || document.hidden) {
+        incoming.getTracks().forEach(track => track.stop());
+        if (id === generation.current) stop('Для продолжения снова включите камеру.');
+        return;
+      }
+      requesting.current = false;
+      stream.current = incoming;
+      incoming.getVideoTracks().forEach(track => {
+        track.onended = () => { if (id === generation.current) stop('Камера перестала передавать изображение.'); };
+      });
+      video.current.srcObject = incoming;
+      await video.current.play();
+      if (id !== generation.current) return;
+      setState({ status: 'ready', note: '' });
+      const entries = await navigator.mediaDevices.enumerateDevices().catch(() => []);
+      if (id === generation.current) setDevices(entries.filter(device => device.kind === 'videoinput'));
+    } catch (error) {
+      if (id !== generation.current) return;
+      stop();
+      setState({ status: 'error', note: cameraMessages[error.name] || 'Не удалось запустить камеру. Попробуйте ещё раз.' });
+    }
+  }, [facing, stop]);
+  useEffect(() => {
+    const hide = () => {
+      if (document.hidden && (stream.current || requesting.current)) stop('Для продолжения снова включите камеру.');
+    };
+    document.addEventListener('visibilitychange', hide);
+    return () => {
+      document.removeEventListener('visibilitychange', hide);
+      generation.current += 1;
+      stream.current?.getTracks().forEach(track => { track.onended = null; track.stop(); });
+      stream.current = null;
+    };
+  }, [stop]);
+  return { video, start, stop, devices, ...state };
+}
+
+export function Camera({ scanner = false, onCode, onCapture, busy = false, expiresAt }) {
+  const { video, start, stop, devices, status, note } = useCamera(scanner ? 'environment' : 'user');
+  const [cameraId, setCameraId] = useState('');
+  const [capturing, setCapturing] = useState(false);
+  useEffect(() => {
+    if (!scanner || status !== 'ready') return;
+    let live = true;
+    let frameId, lastTime = 0, canvas, decoder, native;
+    const decode = async (now) => {
+      if (!live) return;
+      const element = video.current;
+      if (element?.videoWidth && now - lastTime >= 130) {
+        lastTime = now;
+        let code;
+        try {
+          if (native) {
+            try { code = (await native.detect(element))[0]?.rawValue; } catch { native = null; }
+          }
+          if (!acceptQr(code)) {
+            decoder ??= (await import('jsqr')).default;
+            if (!live) return;
+            canvas ??= document.createElement('canvas');
+            const scale = Math.min(1, 720 / Math.max(element.videoWidth, element.videoHeight));
+            canvas.width = Math.max(1, Math.round(element.videoWidth * scale));
+            canvas.height = Math.max(1, Math.round(element.videoHeight * scale));
+            const graphics = canvas.getContext('2d', { willReadFrequently: true });
+            graphics.drawImage(element, 0, 0, canvas.width, canvas.height);
+            const image = graphics.getImageData(0, 0, canvas.width, canvas.height);
+            code = decoder(image.data, image.width, image.height, { inversionAttempts: 'attemptBoth' })?.data;
+            image.data.fill(0);
+          }
+        } catch {
+          if (live) stop('Не удалось прочитать изображение. Можно ввести код вручную.');
+          return;
+        }
+        if (live && acceptQr(code)) {
+          live = false;
+          stop();
+          onCode?.(code);
+          return;
+        }
+      }
+      if (live) frameId = requestAnimationFrame(decode);
+    };
+    if ('BarcodeDetector' in globalThis) {
+      try { native = new globalThis.BarcodeDetector({ formats: ['qr_code'] }); } catch { native = null; }
+    }
+    frameId = requestAnimationFrame(decode);
+    return () => { live = false; cancelAnimationFrame(frameId); if (canvas) { canvas.width = 0; canvas.height = 0; } };
+  }, [onCode, scanner, status, stop, video]);
+  async function captureFrames() {
+    const element = video.current;
+    if (!element?.videoWidth || !element.srcObject) return;
+    const source = element.srcObject;
+    const canvas = document.createElement('canvas');
+    const scale = Math.min(1, 640 / Math.max(element.videoWidth, element.videoHeight));
+    canvas.width = Math.round(element.videoWidth * scale);
+    canvas.height = Math.round(element.videoHeight * scale);
+    const frames = [];
+    setCapturing(true);
+    try {
+      for (let index = 0; index < 3; index += 1) {
+        if (video.current?.srcObject !== source || document.hidden) return;
+        canvas.getContext('2d').drawImage(element, 0, 0, canvas.width, canvas.height);
+        frames.push(canvas.toDataURL('image/jpeg', 0.88).split(',')[1]);
+        if (index < 2) await new Promise(resolve => setTimeout(resolve, 300));
+      }
+      if (video.current?.srcObject !== source) return;
+      stop();
+      await onCapture(frames);
+    } finally {
+      frames.length = 0;
+      canvas.width = canvas.height = 0;
+      setCapturing(false);
+    }
+  }
+  return <div className="camera">
+    <div className="camera-view">
+      <video ref={video} muted playsInline aria-label="Предпросмотр камеры" className={status === 'ready' ? '' : 'camera-hidden'} />
+      {status !== 'ready' && <div className="camera-placeholder"><Icon name={scanner ? 'scan' : 'camera'} size={34} />
+        <span>{status === 'starting' ? 'Запрашиваем камеру…' : 'Камера выключена'}</span></div>}
+      <span className={'camera-reticle ' + (scanner && status === 'ready' ? 'camera-reticle--scan' : '')} aria-hidden="true" />
+    </div>
+    {scanner && status === 'ready' && <p className="muted" role="status">Ищем QR в рамке.</p>}
+    {onCapture && <ActionButton icon="camera" disabled={busy || capturing || status !== 'ready' || (expiresAt && Date.parse(expiresAt) <= Date.now())}
+      onClick={captureFrames}>{capturing ? 'Снимаем кадры…' : busy ? 'Проверяем…' : 'Подтвердить по камере'}</ActionButton>}
+    {note && <Notice kind="warning">{note}</Notice>}
+    <div className="row camera-controls">
+      {status === 'ready' || status === 'starting'
+        ? <ActionButton icon="close" className="secondary" onClick={stop}>Выключить камеру</ActionButton>
+        : <ActionButton icon="camera" className="secondary" onClick={() => start(cameraId)}>
+          {scanner ? 'Включить камеру' : 'Открыть предпросмотр камеры'}</ActionButton>}
+      {devices.length > 1 && <label className="select-inline">Камера <select value={cameraId} onChange={event => {
+        setCameraId(event.target.value);
+        if (status === 'ready') start(event.target.value);
+      }}><option value="">По умолчанию</option>{devices.map((device, index) =>
+        <option key={device.deviceId || index} value={device.deviceId}>{device.label || 'Камера ' + (index + 1)}</option>)}</select></label>}
+    </div>
+  </div>;
+}
+
+export function FixtureCapture({ onCapture, frames, busy, expiresAt, children }) {
+  const [preview, showPreview] = useState(false);
+  return <div className="stack fixture-capture">
+    <Notice title="Проверка с тестовыми кадрами">На сервер отправится синтетическая последовательность без лиц.
+      Предпросмотр камеры доступен отдельно; его кадры не записываются и не передаются.</Notice>
+    {children}
+    {preview && <Camera />}
+    <div className="row">
+      <ActionButton className="secondary" icon="camera" disabled={busy} onClick={() => showPreview(!preview)}>
+        {preview ? 'Закрыть предпросмотр' : 'Предпросмотр камеры'}</ActionButton>
+      <ActionButton icon="check" disabled={busy || (expiresAt && Date.parse(expiresAt) <= Date.now())} onClick={() => {
+        showPreview(false);
+        onCapture(frames);
+      }}>{busy ? 'Проверяем…' : 'Отправить тестовые кадры'}</ActionButton>
+    </div>
+  </div>;
+}

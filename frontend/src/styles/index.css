@@ -1,0 +1,12 @@
+@charset "UTF-8";
+@import "./tokens.css";
+@import "./base.css";
+@import "./components.css";
+@import "./auth.css";
+@import "./layout.css";
+@import "./dashboard.css";
+@import "./schedule.css";
+@import "./camera.css";
+@import "./attendance.css";
+@import "./batch.css";
+@import "./responsive.css";

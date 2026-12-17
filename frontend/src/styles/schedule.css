@@ -1,0 +1,17 @@
+.agenda-grid { grid-template-columns: minmax(276px, .82fr) minmax(0, 1.18fr); }
+.lesson-list { padding: 0; margin: 0; list-style: none; }
+.lesson-list li { display: grid; grid-template-columns: 62px minmax(0, 1fr); padding: 12px 0; border-bottom: 1px solid var(--rail); line-height: 1.4; }
+.lesson-list li:first-child { padding-top: 5px; }
+.lesson-time { display: grid; align-content: center; border-right: 1px solid var(--rail); color: #234f90; font-variant-numeric: tabular-nums; font-size: 14px; }
+.lesson-name { padding-left: 14px; font-size: 14px; }
+.lesson-name small { display: block; margin-top: 3px; }
+.calendar-nav { display: flex; justify-content: space-between; align-items: center; gap: 7px; text-align: center; font-size: 14px; }
+.week-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 3px; }
+.day { display: grid; justify-items: center; align-content: start; gap: 3px; min-height: 61px; border: 1px solid transparent; border-radius: 8px;
+  background: #f6f8fc; color: var(--ink); padding: 4px 1px; font-size: 14px; }
+.day:hover { background: var(--accent-soft); }
+.day[aria-pressed="true"] { background: #e4eeff; border-color: #a2bde8; color: var(--blue-deep); }
+.day[aria-current="date"] b { text-decoration: underline; text-underline-offset: 3px; }
+.day small { font-size: 10px; }
+.day span { color: #425b83; font-size: 9px; line-height: 1; }
+.calendar-nav .button, .week-grid button { min-width: 0; }

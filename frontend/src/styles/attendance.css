@@ -1,0 +1,8 @@
+.result-icon { background: #edf4ff; color: #285798; display: grid; place-items: center; border-radius: 13px; width: 58px; height: 58px; }
+.result-icon--positive { color: var(--good); background: var(--good-bg); }
+.result-icon--warning { color: var(--warn); background: var(--warn-bg); }
+.result-icon--danger { color: var(--bad); background: var(--bad-bg); }
+.attempt-result { max-width: 760px; }
+.attempt-copy p { margin-top: 8px; color: var(--muted); }
+.live-status { display: flex; align-items: center; gap: 11px; color: var(--blue-deep); }
+.spinner { width: 17px; height: 17px; border: 2px solid #cbdcf5; border-top-color: var(--blue); border-radius: 50%; animation: spin 1s linear infinite; }

@@ -1,0 +1,26 @@
+.login-screen { max-width: 1240px; margin: auto; padding: 32px 48px; min-height: 100dvh; display: grid; grid-template-rows: auto 1fr auto; }
+.login-top { display: flex; justify-content: space-between; align-items: center; gap: 20px; }
+.login-service { color: var(--muted); font-size: 14px; }
+.login-layout { display: grid; grid-template-columns: minmax(0, 420px) minmax(0, 430px); gap: 100px; align-items: center; align-self: center; padding-block: 70px; justify-content: space-between; }
+.login-form { display: grid; gap: 24px; min-width: 0; }
+.login-form h1 { font-size: 34px; letter-spacing: -.03em; }
+.login-form .lead { margin: -12px 0 4px; }
+.login-form .button:not(.quiet) { width: 100%; }
+.auth-field { display: grid; gap: 8px; font-size: 14px; font-weight: 600; }
+.auth-field input { border: 1px solid #cdd4df; background: white; border-radius: 6px; min-height: 48px; width: 100%; padding: 11px 14px; color: var(--ink); font-weight: 400; transition: border-color 160ms; }
+.auth-field input:hover { border-color: #8394af; }
+.auth-field input::placeholder { color: #8c96a6; }
+.login-visual { background: #edf3fd; padding: 55px 40px; min-height: 490px; border-radius: 8px; display: flex; flex-direction: column; justify-content: center; gap: 28px; color: #204e9d; border-bottom: 5px solid #3263c4; }
+.university-wordmark { font-size: clamp(32px, 4vw, 48px); line-height: 1.18; letter-spacing: -.04em; font-weight: 600; }
+.login-visual p { font-size: 15px; line-height: 1.8; color: #516989; }
+.login-visual > span { font-size: 13px; margin-top: auto; padding-top: 40px; }
+.login-footer { color: var(--muted); font-size: 12px; padding-block: 12px; }
+.closed { max-width: 540px; margin: auto; display: grid; gap: 24px; }
+.instruction { display: flex; gap: 12px; padding: 16px; background: var(--canvas); border-radius: 6px; }
+.expiry-strip { padding: 12px; text-align: center; background: var(--warn-bg); }
+.boot { max-width: 480px; margin: 15vh auto; padding: 24px; display: grid; gap: 30px; }
+
+.password-field { position: relative; display: block; }
+.password-field input { padding-right: 92px; }
+.password-toggle { position: absolute; right: 6px; top: 4px; min-height: 40px; padding: 6px 10px; border: 0; border-radius: 4px; background: transparent; color: var(--blue); font-size: 13px; }
+.password-toggle:hover { background: var(--accent-soft); }
