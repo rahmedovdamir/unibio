@@ -2,9 +2,11 @@ package com.unibio.attendance;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.unibio.attendance.application.AttendanceService;
+import com.unibio.attendance.application.AttendanceReconciliation;
 import com.unibio.attendance.application.AttemptTransactions;
 import com.unibio.attendance.application.port.SessionIdentityPort;
 import com.unibio.attendance.application.port.UniversityAttendancePort;
+import com.unibio.attendance.application.port.UniversitySchedulePort;
 import com.unibio.attendance.application.port.VerificationPort;
 import com.unibio.attendance.domain.Actor;
 import com.unibio.attendance.domain.AttendanceException;
@@ -50,6 +52,7 @@ class AttendanceTests {
     private static final Cookie COOKIE = new Cookie("__Host-unibio", ACTOR.sessionToken());
     private final AtomicReference<Instant> now = new AtomicReference<>(INITIAL);
     @Autowired AttendanceService attendance;
+    @Autowired AttendanceReconciliation reconciliation;
     @Autowired AttemptTransactions transactions;
     @Autowired JdbcTemplate jdbc;
     @Autowired MockMvc mvc;
@@ -57,11 +60,13 @@ class AttendanceTests {
     @MockitoBean SessionIdentityPort identity;
     @MockitoBean UniversityAttendancePort university;
     @MockitoBean VerificationPort verification;
+    @MockitoBean UniversitySchedulePort schedule;
     @MockitoBean Clock clock;
 
     @BeforeEach void setup() {
+        jdbc.update("DELETE FROM attendance.reconciliation_audit");
         jdbc.update("DELETE FROM attendance.attempts"); jdbc.update("DELETE FROM attendance.subject_locks");
-        reset(identity, university, verification, clock); now.set(INITIAL);
+        reset(identity, university, verification, schedule, clock); now.set(INITIAL);
         when(clock.instant()).thenAnswer(call -> now.get()); when(clock.getZone()).thenReturn(ZoneOffset.UTC);
         when(identity.resolve(ACTOR.sessionToken())).thenReturn(Optional.of(ACTOR));
         when(university.validateQr(any())).thenReturn("f".repeat(64));
@@ -72,6 +77,62 @@ class AttendanceTests {
         when(verification.consume(any(), any(), any())).thenReturn(new VerificationPort.Dispatch("signed-assertion", INITIAL.plusSeconds(15)));
         when(university.submit(any(), any(), any())).thenReturn(new UniversityAttendancePort.Result("CONFIRMED", "CONFIRMED", "mock-receipt"));
     }
+    @Test void scheduleUsesSessionOwnerAndRejectsBadRangeBeforeRpc() throws Exception {
+        String path = "/api/v1/schedule";
+        var from = java.time.LocalDate.parse("2026-12-14");
+        var to = from.plusDays(30);
+        when(schedule.get(ACTOR.subjectId(), from, to)).thenReturn(List.of());
+        mvc.perform(get(path).param("from", from.toString()).param("to", to.toString()))
+                .andExpect(status().isUnauthorized());
+        mvc.perform(get(path).cookie(COOKIE).param("from", from.toString()).param("to", from.plusDays(31).toString()))
+                .andExpect(status().isBadRequest());
+        mvc.perform(get(path).cookie(COOKIE).param("from", "2026-02-29").param("to", to.toString()))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(schedule);
+        mvc.perform(get(path).cookie(COOKIE).param("from", from.toString()).param("to", to.toString())
+                .param("userId", UUID.randomUUID().toString())).andExpect(status().isOk())
+                .andExpect(jsonPath("$.source").value("MOCK")).andExpect(jsonPath("$.lessons").isArray());
+        verify(schedule).get(ACTOR.subjectId(), from, to);
+    }
+
+    @Test void reconciliationWaitsForAuthoritativeResultAndDoesNotDispatchAgain() {
+        when(university.submit(any(), any(), any())).thenReturn(new UniversityAttendancePort.Result("UNKNOWN", "DISPATCH_UNKNOWN", null));
+        var started = start("reconcile");
+        assertThat(confirm(started).state()).isEqualTo("UNKNOWN");
+        assertThat(reconciliation.reconcile()).isZero();
+        assertThat(reconciliation.reconcile()).isZero();
+        verify(university, times(1)).lookup(any());
+        now.set(INITIAL.plusSeconds(5));
+        when(university.lookup(any())).thenAnswer(call -> {
+            com.unibio.attendance.application.port.AttemptRepository.Reconciliation request = call.getArgument(0);
+            assertThat(request.id()).isEqualTo(started.attempt().id());
+            assertThat(request.subjectId()).isEqualTo(ACTOR.subjectId());
+            assertThat(request.operationDigest()).isEqualTo(started.attempt().operationDigest());
+            return Optional.of(new UniversityAttendancePort.Result("CONFIRMED", "CONFIRMED", "upstream-receipt"));
+        });
+        assertThat(reconciliation.reconcile()).isEqualTo(1);
+        assertThat(attendance.status(ACTOR, started.attempt().id()).state()).isEqualTo("CONFIRMED");
+        assertThat(reconciliation.reconcile()).isZero();
+        verify(university, times(1)).submit(any(), any(), any());
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM attendance.reconciliation_audit", Integer.class)).isEqualTo(1);
+    }
+
+    @Test void reconciliationNeverGuessesAndBacksOffAfterAnInitialBurst() {
+        when(university.submit(any(), any(), any())).thenReturn(new UniversityAttendancePort.Result("UNKNOWN", "DISPATCH_UNKNOWN", null));
+        var started = start("bounded-reconcile");
+        assertThat(confirm(started).state()).isEqualTo("UNKNOWN");
+        for (int i = 0; i < 10; i++) {
+            now.set(INITIAL.plusSeconds(180L * i));
+            assertThat(reconciliation.reconcile()).isZero();
+        }
+        assertThat(attendance.status(ACTOR, started.attempt().id()).state()).isEqualTo("UNKNOWN");
+        verify(university, times(6)).lookup(any());
+        now.set(INITIAL.plusSeconds(7 * 3600L));
+        assertThat(reconciliation.reconcile()).isZero();
+        verify(university, times(7)).lookup(any());
+        verify(university, times(1)).submit(any(), any(), any());
+    }
+
     @Test void confirmedOnlyAfterGrantAndRepeatDoesNotDispatchAgain() {
         var started = start("first");
         assertThat(started.attempt().state()).isEqualTo("WAITING_BIOMETRIC");

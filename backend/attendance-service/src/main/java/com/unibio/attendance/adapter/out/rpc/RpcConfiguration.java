@@ -3,6 +3,7 @@ package com.unibio.attendance.adapter.out.rpc;
 import com.unibio.verification.grpc.contract.VerificationServiceGrpc;
 import com.unibio.identity.grpc.contract.SessionServiceGrpc;
 import com.unibio.integration.grpc.contract.UniversityIntegrationServiceGrpc;
+import com.unibio.integration.grpc.contract.UniversityScheduleServiceGrpc;
 import io.grpc.CallOptions;
 import io.grpc.Channel;
 import io.grpc.ClientCall;
@@ -12,6 +13,10 @@ import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.Metadata;
 import io.grpc.MethodDescriptor;
+import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
+import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts;
+import java.io.File;
+import java.util.stream.Stream;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -31,6 +36,9 @@ class RpcConfiguration {
     @Bean UniversityIntegrationServiceGrpc.UniversityIntegrationServiceBlockingStub universityStub(ManagedChannel integrationChannel) {
         return UniversityIntegrationServiceGrpc.newBlockingStub(integrationChannel);
     }
+    @Bean UniversityScheduleServiceGrpc.UniversityScheduleServiceBlockingStub scheduleStub(ManagedChannel integrationChannel) {
+        return UniversityScheduleServiceGrpc.newBlockingStub(integrationChannel);
+    }
     @Bean VerificationServiceGrpc.VerificationServiceBlockingStub verificationStub(ManagedChannel biometricChannel) {
         return VerificationServiceGrpc.newBlockingStub(biometricChannel);
     }
@@ -47,7 +55,21 @@ class RpcConfiguration {
                 };
             }
         };
-        return ManagedChannelBuilder.forAddress(endpoint.getHost(), endpoint.getPort()).usePlaintext()
-                .maxInboundMessageSize(2 * 1024 * 1024).intercept(identity).build();
+        return transport(endpoint).maxInboundMessageSize(2 * 1024 * 1024).intercept(identity).build();
+    }
+    private static ManagedChannelBuilder<?> transport(RpcProperties.Endpoint endpoint) {
+        var material = Stream.of(endpoint.getCa(), endpoint.getCertificate(), endpoint.getPrivateKey());
+        if (!endpoint.isMtlsRequired()) {
+            if (material.anyMatch(value -> !value.isBlank())) throw new IllegalStateException("RPC certificates without mTLS");
+            return ManagedChannelBuilder.forAddress(endpoint.getHost(), endpoint.getPort()).usePlaintext();
+        }
+        if (material.anyMatch(String::isBlank)) throw new IllegalStateException("Incomplete RPC mTLS");
+        try {
+            var tls = GrpcSslContexts.forClient().trustManager(new File(endpoint.getCa()))
+                    .keyManager(new File(endpoint.getCertificate()), new File(endpoint.getPrivateKey())).build();
+            return NettyChannelBuilder.forAddress(endpoint.getHost(), endpoint.getPort()).sslContext(tls);
+        } catch (javax.net.ssl.SSLException invalid) {
+            throw new IllegalStateException("Invalid RPC mTLS configuration");
+        }
     }
 }

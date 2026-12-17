@@ -18,5 +18,9 @@ public class RpcProperties {
         private int port;
         private String audience;
         private String signingKey;
+        private boolean mtlsRequired;
+        private String ca = "";
+        private String certificate = "";
+        private String privateKey = "";
     }
 }

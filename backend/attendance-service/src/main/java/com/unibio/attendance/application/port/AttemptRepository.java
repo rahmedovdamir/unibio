@@ -16,4 +16,11 @@ public interface AttemptRepository {
     boolean transition(UUID id, String expected, String state, String code, Instant now);
     void finish(UUID id, UniversityAttendancePort.Result result, Instant now);
     int recover(Instant now);
+
+    record Reconciliation(UUID id, UUID subjectId, String operationDigest, int attempts) {
+        @Override public String toString() { return "Reconciliation[id=" + id + ", attempts=" + attempts + "]"; }
+    }
+    java.util.List<Reconciliation> dueReconciliations(Instant now);
+    boolean claimReconciliation(Reconciliation request, Instant now, Instant retryAt);
+    boolean completeReconciliation(Reconciliation request, UniversityAttendancePort.Result result, Instant now);
 }

@@ -17,15 +17,24 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 class SecurityConfiguration {
     private final SessionIdentityPort identity;
     private final ProblemResponses problems;
+    @org.springframework.beans.factory.annotation.Value("${ATTENDANCE_READ_ONLY:false}")
+    private boolean readOnly;
     @Bean SecurityFilterChain attendanceSecurity(HttpSecurity http) throws Exception {
         var csrf = CookieCsrfTokenRepository.withHttpOnlyFalse();
         csrf.setCookieCustomizer(cookie -> cookie.secure(true).path("/").sameSite("Lax"));
         http.csrf(config -> config.csrfTokenRepository(csrf).csrfTokenRequestHandler(new CsrfTokenRequestAttributeHandler()))
                 .sessionManagement(config -> config.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
                 .formLogin(config -> config.disable()).httpBasic(config -> config.disable()).logout(config -> config.disable())
-                .authorizeHttpRequests(config -> config
-                        .requestMatchers("/actuator/health").permitAll()
-                        .requestMatchers("/api/v1/attendance/**").authenticated().anyRequest().denyAll())
+                .authorizeHttpRequests(config -> {
+                    if (readOnly) {
+                        config.requestMatchers(org.springframework.http.HttpMethod.POST, "/api/v1/attendance/**").denyAll();
+                        config.requestMatchers(org.springframework.http.HttpMethod.PUT, "/api/v1/attendance/**").denyAll();
+                        config.requestMatchers(org.springframework.http.HttpMethod.PATCH, "/api/v1/attendance/**").denyAll();
+                        config.requestMatchers(org.springframework.http.HttpMethod.DELETE, "/api/v1/attendance/**").denyAll();
+                    }
+                    config.requestMatchers("/actuator/health").permitAll()
+                        .requestMatchers("/api/v1/attendance/**", "/api/v1/schedule").authenticated().anyRequest().denyAll();
+                })
                 // Разрешение cookie на каждом запросе не должно считаться новым входом в SessionManagementFilter.
                 .addFilterBefore(new SessionAuthenticationFilter(identity, problems), AuthorizationFilter.class)
                 .exceptionHandling(config -> config

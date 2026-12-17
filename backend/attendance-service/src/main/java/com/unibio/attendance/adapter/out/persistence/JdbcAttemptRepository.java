@@ -6,6 +6,9 @@ import com.unibio.attendance.domain.Attempt;
 import lombok.RequiredArgsConstructor;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.util.List;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -72,6 +75,40 @@ public class JdbcAttemptRepository implements AttemptRepository {
                 WHERE id IN (
                 """ + placeholders + ")", ids.toArray());
     }
+    @Override public List<Reconciliation> dueReconciliations(Instant now) {
+        return jdbc.query("""
+                SELECT id, subject_id, operation_digest, reconciliation_attempts FROM attendance.attempts
+                WHERE state = 'UNKNOWN'
+                   AND (reconciliation_due IS NULL OR reconciliation_due <= ?)
+                ORDER BY CASE WHEN reconciliation_due IS NULL THEN updated_at ELSE reconciliation_due END, id LIMIT 8
+                """, (rs, row) -> new Reconciliation(rs.getObject("id", UUID.class), rs.getObject("subject_id", UUID.class),
+                rs.getString("operation_digest"), rs.getInt("reconciliation_attempts")), Timestamp.from(now));
+    }
+
+    @Override public boolean claimReconciliation(Reconciliation request, Instant now, Instant retryAt) {
+        return jdbc.update("""
+                UPDATE attendance.attempts SET reconciliation_attempts = reconciliation_attempts + 1, reconciliation_due = ?
+                WHERE id = ? AND subject_id = ? AND operation_digest = ? AND state = 'UNKNOWN'
+                    AND reconciliation_attempts = ? AND (reconciliation_due IS NULL OR reconciliation_due <= ?)
+                """, Timestamp.from(retryAt), request.id(), request.subjectId(), request.operationDigest(),
+                request.attempts(), Timestamp.from(now)) == 1;
+    }
+
+    @Transactional
+    @Override public boolean completeReconciliation(Reconciliation request, UniversityAttendancePort.Result result, Instant now) {
+        int changed = jdbc.update("""
+                UPDATE attendance.attempts SET state = ?, code = ?, receipt = ?, confirmed_at = ?, updated_at = ?,
+                    reconciliation_due = NULL WHERE id = ? AND subject_id = ? AND operation_digest = ? AND state = 'UNKNOWN'
+                    AND reconciliation_attempts = ?
+                """, result.state(), result.code(), result.receipt(), "CONFIRMED".equals(result.state()) ? Timestamp.from(now) : null,
+                Timestamp.from(now), request.id(), request.subjectId(), request.operationDigest(), request.attempts() + 1);
+        if (changed == 1) {
+            jdbc.update("INSERT INTO attendance.reconciliation_audit (attempt_id, result_state, resolved_at) VALUES (?, ?, ?)",
+                    request.id(), result.state(), Timestamp.from(now));
+        }
+        return changed == 1;
+    }
+
     private static Attempt attempt(ResultSet rs) throws SQLException {
         var confirmed = rs.getTimestamp("confirmed_at");
         return new Attempt(rs.getObject("id", UUID.class), rs.getObject("subject_id", UUID.class), rs.getString("session_binding"),

@@ -24,6 +24,8 @@ import static com.unibio.attendance.domain.AttendanceException.Code.*;
 public class AttemptTransactions {
     private final AttemptRepository repository;
     private final Clock clock;
+    @org.springframework.beans.factory.annotation.Value("${ATTENDANCE_READ_ONLY:false}")
+    private boolean readOnly;
 
     public Optional<Attempt> replay(Actor actor, String key, String qr) {
         repository.lockSubject(actor.subjectId());
@@ -111,7 +113,13 @@ public class AttemptTransactions {
         if (!attempt.sessionBinding().equals(actor.sessionBinding())
                 || !attempt.operationDigest().equals(OperationDigest.of(attempt.id(), actor.subjectId(), qr))) throw new AttendanceException(IDEMPOTENCY_CONFLICT);
     }
+    public void requireScheduleActor(Actor actor) {
+        if (!Instant.now(clock).isBefore(actor.authorizationExpiresAt())) throw new AttendanceException(AUTH_REQUIRED);
+        if (!java.util.Set.of("MOCK", "PULSE").contains(actor.source())) throw new AttendanceException(FORBIDDEN);
+    }
+
     public void requireActor(Actor actor) {
+        if (readOnly) throw new AttendanceException(FORBIDDEN);
         if (!Instant.now(clock).isBefore(actor.authorizationExpiresAt())) throw new AttendanceException(AUTH_REQUIRED);
         if (!"MOCK".equals(actor.source())) throw new AttendanceException(FORBIDDEN);
     }

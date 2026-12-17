@@ -1,9 +1,11 @@
 package com.unibio.attendance.adapter.out.rpc;
 
 import com.unibio.attendance.application.port.UniversityAttendancePort;
+import com.unibio.attendance.application.port.AttemptRepository;
 import com.unibio.attendance.domain.Attempt;
 import com.unibio.attendance.domain.AttendanceException;
 import com.unibio.integration.grpc.contract.AttendanceSource;
+import com.unibio.integration.grpc.contract.GetAttendanceResultRequest;
 import com.unibio.integration.grpc.contract.SubmitAttendanceRequest;
 import com.unibio.integration.grpc.contract.UniversityIntegrationServiceGrpc;
 import com.unibio.integration.grpc.contract.ValidateAttendanceQrRequest;
@@ -13,6 +15,7 @@ import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Component;
 
 import java.util.concurrent.TimeUnit;
+import java.util.Optional;
 import static com.unibio.attendance.domain.AttendanceException.Code.*;
 
 @Component
@@ -45,5 +48,30 @@ public class UniversityAttendanceGrpcAdapter implements UniversityAttendancePort
             };
         } catch (StatusRuntimeException exception) { return unknown(); }
     }
+    @Override public Optional<Result> lookup(AttemptRepository.Reconciliation request) {
+        try {
+            var response = stub.withDeadlineAfter(2, TimeUnit.SECONDS).getAttendanceResult(GetAttendanceResultRequest.newBuilder()
+                    .setOperationId(request.id().toString()).setUserId(request.subjectId().toString())
+                    .setOperationDigest(request.operationDigest()).build());
+            if (!response.getOperationId().equals(request.id().toString())) return Optional.empty();
+            if (response.getSource() == AttendanceSource.ATTENDANCE_SOURCE_INTEGRATION
+                    && response.getStatus() == com.unibio.integration.grpc.contract.AttendanceDispatchStatus.ATTENDANCE_DISPATCH_STATUS_REJECTED
+                    && response.getResultCode() == com.unibio.integration.grpc.contract.AttendanceResultCode.ATTENDANCE_RESULT_CODE_AUTH_REQUIRED
+                    && !response.hasReceipt()) return Optional.of(new Result("REJECTED", "AUTH_REQUIRED", null));
+            if (response.getSource() != AttendanceSource.ATTENDANCE_SOURCE_MOCK) return Optional.empty();
+            return switch (response.getStatus()) {
+                case ATTENDANCE_DISPATCH_STATUS_CONFIRMED -> response.hasReceipt() && !response.getReceipt().isBlank()
+                        && response.getReceipt().length() <= 512
+                        ? Optional.of(new Result("CONFIRMED", "CONFIRMED", response.getReceipt())) : Optional.empty();
+                case ATTENDANCE_DISPATCH_STATUS_REJECTED -> switch (response.getResultCode()) {
+                    case ATTENDANCE_RESULT_CODE_INVALID_QR -> Optional.of(new Result("REJECTED", "INVALID_QR", null));
+                    case ATTENDANCE_RESULT_CODE_UPSTREAM_REJECTED -> Optional.of(new Result("REJECTED", "UPSTREAM_REJECTED", null));
+                    default -> Optional.empty();
+                };
+                default -> Optional.empty();
+            };
+        } catch (StatusRuntimeException exception) { return Optional.empty(); }
+    }
+
     private static Result unknown() { return new Result("UNKNOWN", "DISPATCH_UNKNOWN", null); }
 }
