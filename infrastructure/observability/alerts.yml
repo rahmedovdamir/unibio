@@ -1,0 +1,32 @@
+groups:
+  - name: unibio-outcomes
+    interval: 30s
+    rules:
+      - alert: UniBioRepeatedOutboxPublishFailures
+        expr: sum(increase(unibio_biometric_outbox_publish_total{outcome="retry"}[10m])) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Проверьте доступность брокера и журналы по агрегатным данным"
+      - alert: UniBioOutboxDead
+        expr: max(unibio_biometric_outbox_depth{state="dead"}) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Есть события DEAD. Проверьте владельца и версию перед ручным redrive"
+      - alert: UniBioOutboxExpiredLeases
+        expr: max(unibio_biometric_outbox_depth{state="leases_expired"}) > 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Проверьте доступность брокера и publisher"
+      - alert: UniBioAttendanceReconciliationUnresolved
+        expr: sum(increase(unibio_attendance_reconciliation_total{outcome="unresolved"}[20m])) > 10
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Много операций остаются UNKNOWN. Не повторяйте внешнюю запись"

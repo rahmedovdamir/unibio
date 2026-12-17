@@ -1,3 +1,9 @@
+x-telemetry-environment: &telemetry-environment
+  UNIBIO_TELEMETRY_ENABLED: ${UNIBIO_TELEMETRY_ENABLED:-false}
+  UNIBIO_TRACE_SAMPLE: ${UNIBIO_TRACE_SAMPLE:-0.1}
+  UNIBIO_OTLP_TRACES_URL: ${UNIBIO_OTLP_TRACES_URL:-http://127.0.0.1:4318/v1/traces}
+  UNIBIO_OTLP_METRICS_URL: ${UNIBIO_OTLP_METRICS_URL:-http://127.0.0.1:4318/v1/metrics}
+
 services:
   postgres:
     image: postgres:17-alpine
@@ -36,14 +42,19 @@ services:
       context: ./backend
       dockerfile: mirea-integration-service/Dockerfile
     environment:
+      <<: *telemetry-environment
       DB_URL: jdbc:postgresql://postgres:5432/integration
       DB_USERNAME: unibio
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
       MIREA_INTEGRATION_MODE: ${MIREA_INTEGRATION_MODE:-mock}
+      MIREA_AUTH_MODE: ${MIREA_AUTH_MODE:-mock}
       SESSION_ENCRYPTION_KEY: ${SESSION_ENCRYPTION_KEY:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
       SERVICE_IDENTITY_SIGNING_KEY: ${SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtc2VydmljZS1pZGVudGl0eS1rZXktMzItYnl0ZXM=}
       DISPATCH_ASSERTION_SIGNING_KEY: ${DISPATCH_ASSERTION_SIGNING_KEY:-bG9jYWwtZGlzcGF0Y2gtYXNzZXJ0aW9uLWtleS0zMi1ieXRlcw==}
       IDENTITY_SERVICE_IDENTITY: identity-service
+      BIOMETRIC_GRPC_HOST: biometric-service
+      BIOMETRIC_GRPC_PORT: 9094
+      DISPATCH_AUTHORIZER_SIGNING_KEY: ${DISPATCH_AUTHORIZER_SIGNING_KEY:-bG9jYWwtZGlzcGF0Y2gtYXV0aG9yaXplci1rZXktMzItYnl0ZXM=}
       MIREA_MOCK_AUTHORIZATION_ENDPOINT: http://localhost:8082/mock/sso/authorize
       MIREA_MOCK_ALLOWED_REDIRECT_URIS: http://localhost:8081/api/v1/auth/mirea/callback
       MIREA_MOCK_MFA_REQUIRED: ${MIREA_MOCK_MFA_REQUIRED:-true}
@@ -62,6 +73,8 @@ services:
       context: ./backend
       dockerfile: identity-service/Dockerfile
     environment:
+      <<: *telemetry-environment
+      MIREA_AUTH_MODE: ${MIREA_AUTH_MODE:-mock}
       DB_URL: jdbc:postgresql://postgres:5432/identity
       DB_USERNAME: unibio
       DB_PASSWORD: ${DB_PASSWORD:-postgres}
@@ -114,17 +127,25 @@ services:
       context: ./backend
       dockerfile: biometric-service/Dockerfile
     environment:
+      <<: *telemetry-environment
+      MIREA_AUTH_MODE: ${MIREA_AUTH_MODE:-mock}
       DB_URL: jdbc:postgresql://postgres:5432/biometric
       DB_USERNAME: biometric
       DB_PASSWORD: ${BIOMETRIC_DB_PASSWORD:-biometric}
       IDENTITY_GRPC_HOST: identity-service
       INTEGRATION_GRPC_HOST: mirea-integration-service
       ENGINE_GRPC_HOST: biometric-engine
+      BIOMETRIC_GRPC_BIND_ADDRESS: 0.0.0.0
       IDENTITY_RESOLUTION_SIGNING_KEY: ${IDENTITY_RESOLUTION_SIGNING_KEY:-bG9jYWwtaWRlbnRpdHktcmVzb2x1dGlvbi1rZXktMzItYnl0ZXM=}
       USER_ASSERTION_SIGNING_KEY: ${USER_ASSERTION_SIGNING_KEY:-bG9jYWwtdXNlci1hc3NlcnRpb24ta2V5LTMyLWJ5dGVz}
       SERVICE_IDENTITY_SIGNING_KEY: ${SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtc2VydmljZS1pZGVudGl0eS1rZXktMzItYnl0ZXM=}
       ENGINE_SERVICE_IDENTITY_SIGNING_KEY: ${ENGINE_SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtZW5naW5lLXNlcnZpY2UtaWRlbnRpdHkta2V5LTMyLWJ5dGVz}
       BIOMETRIC_MASTER_KEY: ${BIOMETRIC_MASTER_KEY:-VLcJBt2WV1ghlD2/DLEb76SJ76Uy9CLkXfTMxUWKWR0=}
+      BIOMETRIC_OPERATOR_REDRIVE_ENABLED: ${BIOMETRIC_OPERATOR_REDRIVE_ENABLED:-false}
+      BIOMETRIC_BATCH_ENABLED: ${BIOMETRIC_BATCH_ENABLED:-false}
+      BIOMETRIC_MASTER_KEY_VERSION: ${BIOMETRIC_MASTER_KEY_VERSION:-local-test-v1}
+      BIOMETRIC_PREVIOUS_MASTER_KEYS: ${BIOMETRIC_PREVIOUS_MASTER_KEYS:-}
+      DISPATCH_AUTHORIZER_SIGNING_KEY: ${DISPATCH_AUTHORIZER_SIGNING_KEY:-bG9jYWwtZGlzcGF0Y2gtYXV0aG9yaXplci1rZXktMzItYnl0ZXM=}
       BIOMETRIC_CHALLENGE_KEY: ${BIOMETRIC_CHALLENGE_KEY:-bG9jYWwtYmlvbWV0cmljLWNoYWxsZW5nZS1rZXktMzItYnl0ZXM=}
       DISPATCH_ASSERTION_SIGNING_KEY: ${DISPATCH_ASSERTION_SIGNING_KEY:-bG9jYWwtZGlzcGF0Y2gtYXNzZXJ0aW9uLWtleS0zMi1ieXRlcw==}
       BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY: ${BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtYmlvbWV0cmljLXNlcnZpY2UtaWRlbnRpdHkta2V5LTMyLWJ5dGVz}
@@ -150,6 +171,8 @@ services:
       context: ./backend
       dockerfile: attendance-service/Dockerfile
     environment:
+      <<: *telemetry-environment
+      MIREA_AUTH_MODE: ${MIREA_AUTH_MODE:-mock}
       DB_URL: jdbc:postgresql://postgres:5432/attendance
       DB_USERNAME: attendance
       DB_PASSWORD: ${ATTENDANCE_DB_PASSWORD:-attendance}

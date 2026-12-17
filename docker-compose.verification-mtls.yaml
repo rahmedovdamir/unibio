@@ -1,0 +1,64 @@
+# Дополнение к docker-compose.yaml (можно использовать вместе с HTTPS overlay).
+# Каждый сервис монтирует только свои ключи и открытый сертификат CA.
+services:
+  biometric-service:
+    environment:
+      VERIFICATION_SERVER_MTLS_REQUIRED: "true"
+      VERIFICATION_SERVER_CA: /run/verification-tls/ca.crt
+      VERIFICATION_SERVER_CERT: /run/verification-tls/peer.crt
+      VERIFICATION_SERVER_KEY: /run/verification-tls/peer.key
+      BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY: ${BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY:?Set an isolated test caller key}
+      DISPATCH_AUTHORIZER_SIGNING_KEY: ${DISPATCH_AUTHORIZER_SIGNING_KEY:?Set a separate isolated test caller key}
+    volumes:
+      - type: bind
+        source: ${VERIFICATION_PKI_DIR:?Set the local verification PKI directory}/ca.crt
+        target: /run/verification-tls/ca.crt
+        read_only: true
+      - type: bind
+        source: ${VERIFICATION_PKI_DIR:?Set the local verification PKI directory}/server.crt
+        target: /run/verification-tls/peer.crt
+        read_only: true
+      - type: bind
+        source: ${VERIFICATION_PKI_DIR:?Set the local verification PKI directory}/server.key
+        target: /run/verification-tls/peer.key
+        read_only: true
+  attendance-service:
+    environment:
+      ATTENDANCE_VERIFICATION_MTLS_REQUIRED: "true"
+      ATTENDANCE_VERIFICATION_CA: /run/verification-tls/ca.crt
+      ATTENDANCE_VERIFICATION_CERT: /run/verification-tls/peer.crt
+      ATTENDANCE_VERIFICATION_KEY: /run/verification-tls/peer.key
+      BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY: ${BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY:?Set an isolated test caller key}
+    volumes:
+      - type: bind
+        source: ${VERIFICATION_PKI_DIR:?Set the local verification PKI directory}/ca.crt
+        target: /run/verification-tls/ca.crt
+        read_only: true
+      - type: bind
+        source: ${VERIFICATION_PKI_DIR:?Set the local verification PKI directory}/attendance.crt
+        target: /run/verification-tls/peer.crt
+        read_only: true
+      - type: bind
+        source: ${VERIFICATION_PKI_DIR:?Set the local verification PKI directory}/attendance.key
+        target: /run/verification-tls/peer.key
+        read_only: true
+  mirea-integration-service:
+    environment:
+      INTEGRATION_VERIFICATION_MTLS_REQUIRED: "true"
+      INTEGRATION_VERIFICATION_CA: /run/verification-tls/ca.crt
+      INTEGRATION_VERIFICATION_CERT: /run/verification-tls/peer.crt
+      INTEGRATION_VERIFICATION_KEY: /run/verification-tls/peer.key
+      DISPATCH_AUTHORIZER_SIGNING_KEY: ${DISPATCH_AUTHORIZER_SIGNING_KEY:?Set a separate isolated test caller key}
+    volumes:
+      - type: bind
+        source: ${VERIFICATION_PKI_DIR:?Set the local verification PKI directory}/ca.crt
+        target: /run/verification-tls/ca.crt
+        read_only: true
+      - type: bind
+        source: ${VERIFICATION_PKI_DIR:?Set the local verification PKI directory}/integration.crt
+        target: /run/verification-tls/peer.crt
+        read_only: true
+      - type: bind
+        source: ${VERIFICATION_PKI_DIR:?Set the local verification PKI directory}/integration.key
+        target: /run/verification-tls/peer.key
+        read_only: true

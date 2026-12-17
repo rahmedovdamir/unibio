@@ -1,0 +1,30 @@
+# Локальный MVP с настоящим входом и CPU-биометрией. Attendance только read-only.
+# Накладывать после docker-compose.https.yaml. Использовать отдельные случайные ключи.
+services:
+  mirea-integration-service:
+    environment:
+      MIREA_AUTH_MODE: pulse
+      MIREA_INTEGRATION_MODE: mock
+  identity-service:
+    environment:
+      MIREA_AUTH_MODE: pulse
+  biometric-service:
+    environment:
+      MIREA_AUTH_MODE: pulse
+      BIOMETRIC_PULSE_LOCAL_TEST_ENABLED: "true"
+  biometric-engine:
+    environment:
+      ENGINE_PROVIDER: opencv
+      ENGINE_PAD_PROVIDER: minifasnet
+      ENGINE_WORKERS: "1"
+  attendance-service:
+    environment:
+      MIREA_AUTH_MODE: pulse
+      ATTENDANCE_READ_ONLY: "true"
+  frontend:
+    build:
+      args:
+        UNIBIO_BUILD_MODE: production
+  https-proxy:
+    ports: !override
+      - "127.0.0.1:${UNIBIO_HTTPS_PORT:-18444}:8443"
