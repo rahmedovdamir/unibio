@@ -39,10 +39,11 @@ public class BiometricController {
 
     record ConsentRequest(boolean accepted, String version, String documentHash) {}
     record ConsentResponse(UUID id, String policyVersion, Instant grantedAt, Instant expiresAt, String source) {
-        static ConsentResponse of(Consent value) {
-            return new ConsentResponse(value.id(), value.policyVersion(), value.grantedAt(), value.expiresAt(), "MOCK");
+        static ConsentResponse of(Consent value, String source) {
+            return new ConsentResponse(value.id(), value.policyVersion(), value.grantedAt(), value.expiresAt(), source);
         }
     }
+    record RenewalRequest(UUID expectedActiveVersionId) {}
     record CaptureRequest(String challenge, List<byte[]> frames) {
         @Override public String toString() { return "CaptureRequest[REDACTED]"; }
     }
@@ -50,7 +51,7 @@ public class BiometricController {
     @GetMapping("/consent-document")
     Map<String, String> document(CsrfToken csrf) {
         csrf.getToken();
-        return Map.of("version", ConsentDocument.VERSION, "text", ConsentDocument.TEXT, "hash", document.hash(), "source", "MOCK");
+        return Map.of("version", document.version(), "text", document.text(), "hash", document.hash(), "source", document.source());
     }
     @GetMapping("/me")
     BiometricLifecycleService.ProfileView status(@AuthenticationPrincipal Actor actor, CsrfToken csrf) {
@@ -61,7 +62,7 @@ public class BiometricController {
     ResponseEntity<ConsentResponse> consent(@AuthenticationPrincipal Actor actor, HttpServletRequest request) throws IOException {
         ConsentRequest body = body(request, ConsentRequest.class, 64 * 1024);
         return ResponseEntity.status(HttpStatus.CREATED).body(ConsentResponse.of(
-                lifecycle.grant(actor, body.accepted(), body.version(), body.documentHash())));
+                lifecycle.grant(actor, body.accepted(), body.version(), body.documentHash()), actor.source()));
     }
     @PostMapping("/enrollments")
     ResponseEntity<BiometricLifecycleService.EnrollmentView> start(@AuthenticationPrincipal Actor actor,
@@ -77,6 +78,22 @@ public class BiometricController {
     @GetMapping("/enrollments/{id}")
     BiometricLifecycleService.EnrollmentView enrollment(@AuthenticationPrincipal Actor actor, @PathVariable UUID id) {
         return lifecycle.enrollment(actor, id);
+    }
+    @PostMapping("/renewals")
+    ResponseEntity<BiometricLifecycleService.EnrollmentView> startRenewal(@AuthenticationPrincipal Actor actor,
+            @RequestHeader("Idempotency-Key") String key, HttpServletRequest request) throws IOException {
+        var input = body(request, RenewalRequest.class, 64 * 1024);
+        return ResponseEntity.status(HttpStatus.CREATED).body(lifecycle.startRenewal(actor, key, input.expectedActiveVersionId()));
+    }
+    @GetMapping("/renewals/{id}")
+    BiometricLifecycleService.EnrollmentView renewal(@AuthenticationPrincipal Actor actor, @PathVariable UUID id) {
+        return lifecycle.renewal(actor, id);
+    }
+    @PostMapping("/renewals/{id}/capture")
+    BiometricLifecycleService.EnrollmentView captureRenewal(@AuthenticationPrincipal Actor actor, @PathVariable UUID id,
+                                                            HttpServletRequest request) throws IOException {
+        var input = body(request, CaptureRequest.class, 7 * 1024 * 1024);
+        return lifecycle.captureRenewal(actor, id, input.challenge(), input.frames());
     }
     @PostMapping("/verifications/{id}/capture")
     VerificationService.View verify(@AuthenticationPrincipal Actor actor, @PathVariable UUID id,

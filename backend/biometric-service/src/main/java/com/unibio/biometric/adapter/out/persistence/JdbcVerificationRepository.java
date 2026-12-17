@@ -49,12 +49,24 @@ public class JdbcVerificationRepository implements VerificationRepository {
     @Override public void state(UUID id, String state) {
         jdbc.update("UPDATE biometric.verifications SET state = ?, challenge_hash = NULL, grant_hash = NULL WHERE id = ?", state, id);
     }
+    @Override public void prepareDispatch(UUID id, Instant expiresAt) {
+        jdbc.update("""
+                UPDATE biometric.verifications SET state = 'DISPATCH_PENDING', challenge_hash = NULL,
+                    grant_hash = NULL, grant_expires_at = ? WHERE id = ?
+                """, Timestamp.from(expiresAt), id);
+    }
+    @Override public boolean authorizeDispatch(UUID id, Instant now) {
+        return jdbc.update("""
+                UPDATE biometric.verifications SET state = 'DISPATCH_AUTHORIZED', dispatch_authorized_at = ?
+                WHERE id = ? AND state = 'DISPATCH_PENDING' AND grant_expires_at > ?
+                """, Timestamp.from(now), id, Timestamp.from(now)) == 1;
+    }
     @Override public int expire(Instant now) {
         // Сначала блокируется профиль: тот же порядок блокировок, что у capture/consume/revoke.
         var profiles = jdbc.query("""
                 SELECT p.id FROM biometric.profiles p WHERE EXISTS
                 (SELECT 1 FROM biometric.verifications v WHERE v.profile_id = p.id AND
-                ((v.state = 'WAITING_CAPTURE' AND v.expires_at <= ?) OR (v.state = 'VERIFIED' AND v.grant_expires_at <= ?)))
+                ((v.state = 'WAITING_CAPTURE' AND v.expires_at <= ?) OR (v.state IN ('VERIFIED', 'DISPATCH_PENDING') AND v.grant_expires_at <= ?)))
                 ORDER BY p.id LIMIT 100 FOR UPDATE
                 """, (rs, row) -> rs.getObject("id", UUID.class), Timestamp.from(now), Timestamp.from(now));
         if (profiles.isEmpty()) return 0;
@@ -62,7 +74,7 @@ public class JdbcVerificationRepository implements VerificationRepository {
         var args = new java.util.ArrayList<Object>(profiles);
         args.add(Timestamp.from(now)); args.add(Timestamp.from(now));
         return jdbc.update("UPDATE biometric.verifications SET state = 'EXPIRED', challenge_hash = NULL, grant_hash = NULL WHERE profile_id IN ("
-                + placeholders + ") AND ((state = 'WAITING_CAPTURE' AND expires_at <= ?) OR (state = 'VERIFIED' AND grant_expires_at <= ?))", args.toArray());
+                + placeholders + ") AND ((state = 'WAITING_CAPTURE' AND expires_at <= ?) OR (state IN ('VERIFIED', 'DISPATCH_PENDING') AND grant_expires_at <= ?))", args.toArray());
     }
     private static Verification verification(ResultSet rs) throws SQLException {
         var grantExpiry = rs.getTimestamp("grant_expires_at");

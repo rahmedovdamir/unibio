@@ -5,13 +5,26 @@ import com.unibio.biometric.application.port.SessionIdentityPort;
 import com.unibio.biometric.domain.Actor;
 import com.unibio.biometric.domain.BiometricException;
 import com.unibio.verification.grpc.contract.ChallengeResponse;
+import com.unibio.verification.grpc.contract.AuthorizeDispatchRequest;
+import com.unibio.verification.grpc.contract.AuthorizeDispatchResponse;
 import com.unibio.verification.grpc.contract.ConsumeGrantRequest;
 import com.unibio.verification.grpc.contract.ConsumeGrantResponse;
 import com.unibio.verification.grpc.contract.CreateChallengeRequest;
 import com.unibio.verification.grpc.contract.VerificationServiceGrpc;
 import io.grpc.Status;
 import io.grpc.stub.StreamObserver;
-import lombok.RequiredArgsConstructor;
+import io.opentelemetry.api.OpenTelemetry;
+import io.opentelemetry.api.trace.Span;
+import io.opentelemetry.api.trace.SpanKind;
+import io.opentelemetry.api.trace.StatusCode;
+import io.opentelemetry.api.trace.Tracer;
+import io.opentelemetry.api.trace.propagation.W3CTraceContextPropagator;
+import io.opentelemetry.context.Context;
+import io.opentelemetry.context.propagation.TextMapGetter;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
+import java.util.List;
 import org.springframework.stereotype.Component;
 
 import java.time.Instant;
@@ -19,10 +32,28 @@ import java.util.UUID;
 import java.util.function.Supplier;
 
 @Component
-@RequiredArgsConstructor
 public class VerificationGrpcController extends VerificationServiceGrpc.VerificationServiceImplBase {
     private final VerificationService service;
     private final SessionIdentityPort identity;
+    private final Tracer tracer;
+    private static final TextMapGetter<String> ONLY_TRACEPARENT = new TextMapGetter<>() {
+        @Override public Iterable<String> keys(String value) { return List.of("traceparent"); }
+        @Override public String get(String value, String key) { return "traceparent".equals(key) ? value : null; }
+    };
+
+    @Autowired
+    public VerificationGrpcController(VerificationService service, SessionIdentityPort identity,
+                                      @Value("${management.tracing.enabled:false}") boolean tracing,
+                                      ObjectProvider<OpenTelemetry> telemetry) {
+        this(service, identity, tracing ? telemetry.getIfAvailable(OpenTelemetry::noop)
+                .getTracer("unibio.verification.grpc") : null);
+    }
+
+    public VerificationGrpcController(VerificationService service, SessionIdentityPort identity, Tracer tracer) {
+        this.service = service;
+        this.identity = identity;
+        this.tracer = tracer;
+    }
 
     @Override public void createChallenge(CreateChallengeRequest request, StreamObserver<ChallengeResponse> observer) {
         respond(observer, () -> {
@@ -40,6 +71,43 @@ public class VerificationGrpcController extends VerificationServiceGrpc.Verifica
             return ConsumeGrantResponse.newBuilder().setDispatchAssertion(result.assertion())
                     .setExpiresAtUnix(result.expiresAt().getEpochSecond()).build();
         });
+    }
+    @Override public void authorizeDispatch(AuthorizeDispatchRequest request, StreamObserver<AuthorizeDispatchResponse> observer) {
+        Context parent = W3CTraceContextPropagator.getInstance().extract(Context.root(),
+                VerificationServiceIdentityInterceptor.DISPATCH_TRACE.get(), ONLY_TRACEPARENT);
+        Span span = tracer == null ? Span.getInvalid() : tracer.spanBuilder("unibio.dispatch.authorize.server")
+                .setSpanKind(SpanKind.SERVER).setParent(parent).startSpan();
+        try (var scope = span.makeCurrent()) {
+            respond(observer, () -> {
+                try { return authorize(request); }
+                catch (RuntimeException failure) {
+                    span.setStatus(StatusCode.ERROR);
+                    throw failure;
+                }
+            });
+        } finally {
+            span.end();
+        }
+    }
+
+    private AuthorizeDispatchResponse authorize(AuthorizeDispatchRequest request) {
+        var subject = uuid(request.getSubjectId());
+        var intent = new VerificationService.DispatchIntent(uuid(request.getVerificationId()), subject,
+                uuid(request.getOperationId()), request.getOperationDigest(), request.getSessionBinding(),
+                uuid(request.getTemplateVersionId()), uuid(request.getConsentId()), request.getEnvironment());
+        if (!intent.sessionBinding().matches("[a-f0-9]{64}") || !intent.digest().matches("[A-Za-z0-9_-]{43}")
+                || !"mock".equals(intent.environment())) throw new IllegalArgumentException();
+        // До начала транзакции Biometric, без удержания DB lock на сетевом вызове.
+        if (!identity.permitsDispatch(subject, intent.sessionBinding())) {
+            throw new BiometricException(BiometricException.Code.AUTH_REQUIRED);
+        }
+        service.authorizeDispatch(intent);
+        return AuthorizeDispatchResponse.newBuilder().setAuthorized(true).build();
+    }
+    private static UUID uuid(String input) {
+        UUID id = UUID.fromString(input);
+        if (!id.toString().equals(input)) throw new IllegalArgumentException();
+        return id;
     }
     private Actor actor(String token) {
         if (!token.matches("[A-Za-z0-9_-]{43}")) throw new BiometricException(BiometricException.Code.AUTH_REQUIRED);

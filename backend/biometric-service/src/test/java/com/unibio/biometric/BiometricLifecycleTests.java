@@ -49,6 +49,8 @@ class BiometricLifecycleTests {
     private static final Instant INITIAL = Instant.parse("2026-12-16T08:00:00Z");
     private static final UUID SUBJECT = UUID.fromString("5f123f84-20c4-4ca2-9f62-99f9f5750001");
     private static final Actor ACTOR = new Actor(SUBJECT, "a".repeat(64), INITIAL.plusSeconds(7200), "mock.issuer", "mock-subject", "MOCK");
+    private static final Actor MFA_ACTOR = new Actor(SUBJECT, ACTOR.sessionBinding(), ACTOR.authorizationExpiresAt(),
+            ACTOR.universityIssuer(), ACTOR.externalSubject(), "MOCK", INITIAL);
     private static final Cookie COOKIE = new Cookie("__Host-unibio", "s".repeat(43));
     private static final Cookie OTHER_COOKIE = new Cookie("__Host-unibio", "o".repeat(43));
     private static final Actor OTHER = new Actor(UUID.randomUUID(), "b".repeat(64), INITIAL.plusSeconds(7200), "mock.issuer", "other", "MOCK");
@@ -62,6 +64,16 @@ class BiometricLifecycleTests {
     @MockitoBean EnrollmentPhotoPort photos;
     @MockitoBean BiometricEnginePort engine;
     @MockitoBean Clock clock;
+
+    @Test void pulseStatusIsAvailableWithoutAcceptingMockConsent() {
+        var pulse = new Actor(UUID.randomUUID(), "c".repeat(64), INITIAL.plusSeconds(60),
+                "urn:unibio:provider:pulse", "fixture-pulse-account", "PULSE");
+        assertThat(lifecycle.status(pulse).source()).isEqualTo("PULSE");
+        assertThatThrownBy(() -> lifecycle.grant(pulse, true, ConsentDocument.VERSION, document.hash()))
+                .isInstanceOf(com.unibio.biometric.domain.BiometricException.class)
+                .hasMessage("IDENTITY_SOURCE_UNSUPPORTED");
+        verifyNoInteractions(photos, engine);
+    }
 
     @BeforeEach void setup() {
         for (String table : List.of("audit", "verifications", "enrollments", "template_versions", "consents", "profiles")) jdbc.update("DELETE FROM biometric." + table);
@@ -210,6 +222,88 @@ class BiometricLifecycleTests {
         jdbc.update("UPDATE biometric.template_versions SET expires_at = ? WHERE state = 'ACTIVE'", java.sql.Timestamp.from(now.get()));
         assertThat(lifecycle.purgeExpired()).isEqualTo(1);
         assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM biometric.template_versions WHERE wrapped_dek IS NOT NULL", Integer.class)).isZero();
+    }
+
+    @Test void renewalRequiresFreshMfaCurrentVersionAndOriginalSession() throws Exception {
+        grant(); capture(start("registered"), "camera");
+        UUID version = lifecycle.status(ACTOR).activeVersionId();
+        var path = BASE + "/renewals";
+        byte[] body = mapper.writeValueAsBytes(Map.of("expectedActiveVersionId", version));
+        mvc.perform(post(path).cookie(COOKIE).with(csrf()).header("Idempotency-Key", "renew")
+                .contentType("application/json").content(body))
+                .andExpect(status().isForbidden()).andExpect(jsonPath("$.code").value("STEP_UP_REQUIRED"));
+        when(identity.resolve(COOKIE.getValue())).thenReturn(Optional.of(MFA_ACTOR));
+        var response = mvc.perform(post(path).cookie(COOKIE).with(csrf()).header("Idempotency-Key", "renew")
+                .contentType("application/json").content(body)).andExpect(status().isCreated())
+                .andExpect(jsonPath("$.state").value("PENDING_CONFIRMATION")).andReturn().getResponse().getContentAsString();
+        var renewal = mapper.readTree(response);
+        mvc.perform(get(path + "/" + renewal.get("id").asText()).cookie(OTHER_COOKIE)).andExpect(status().isNotFound());
+        assertThat(lifecycle.status(ACTOR).activeVersionId()).isEqualTo(version);
+        assertThatThrownBy(() -> lifecycle.startRenewal(MFA_ACTOR, "renew", UUID.randomUUID()))
+                .hasMessage("IDEMPOTENCY_CONFLICT");
+        assertThatThrownBy(() -> lifecycle.startRenewal(MFA_ACTOR, "wrong-version", UUID.randomUUID()))
+                .hasMessage("PROFILE_VERSION_CONFLICT");
+        assertThatThrownBy(() -> lifecycle.startRenewal(MFA_ACTOR, "parallel", version))
+                .hasMessage("ENROLLMENT_IN_PROGRESS");
+        now.set(INITIAL.plusSeconds(300));
+        assertThatThrownBy(() -> lifecycle.startRenewal(MFA_ACTOR, "expired-mfa", version))
+                .hasMessage("STEP_UP_REQUIRED");
+    }
+
+    @Test void renewalRejectsAProbeThatMatchesCandidateButNotOriginalAndPreservesOriginal() throws Exception {
+        grant(); capture(start("registered"), "camera");
+        UUID version = lifecycle.status(ACTOR).activeVersionId();
+        when(photos.get(any())).thenReturn(new EnrollmentPhotoPort.Photo(bytes("other-face"), "MOCK"));
+        var renewal = lifecycle.startRenewal(MFA_ACTOR, "different-photo", version);
+        for (int i = 0; i < 5; i++) {
+            var result = lifecycle.captureRenewal(MFA_ACTOR, renewal.id(), renewal.challenge(), List.of(bytes("other-face")));
+            assertThat(result.code()).isEqualTo("FACE_MISMATCH");
+            assertThat(result.state()).isEqualTo(i == 4 ? "FAILED" : "PENDING_CONFIRMATION");
+        }
+        assertThat(lifecycle.status(ACTOR).activeVersionId()).isEqualTo(version);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM biometric.template_versions WHERE state = 'FAILED'"
+                + " AND wrapped_dek IS NULL AND ciphertext IS NULL AND nonce IS NULL", Integer.class)).isEqualTo(1);
+    }
+
+    @Test void renewalExpirySchedulerAndLazyCleanupKeepCurrentTemplate() throws Exception {
+        grant(); capture(start("registered"), "camera");
+        UUID version = lifecycle.status(ACTOR).activeVersionId();
+        var lazy = lifecycle.startRenewal(MFA_ACTOR, "lazy-expiry", version);
+        now.set(INITIAL.plusSeconds(60));
+        assertThatThrownBy(() -> lifecycle.captureRenewal(MFA_ACTOR, lazy.id(), lazy.challenge(), List.of(bytes("camera"))))
+                .hasMessage("CHALLENGE_EXPIRED");
+        assertThat(lifecycle.status(ACTOR).activeVersionId()).isEqualTo(version);
+        var scheduled = lifecycle.startRenewal(MFA_ACTOR, "scheduler-expiry", version);
+        now.set(INITIAL.plusSeconds(120));
+        assertThat(lifecycle.purgeExpired()).isEqualTo(1);
+        assertThat(lifecycle.renewal(MFA_ACTOR, scheduled.id()).state()).isEqualTo("EXPIRED");
+        assertThat(lifecycle.status(ACTOR).activeVersionId()).isEqualTo(version);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM biometric.template_versions WHERE ciphertext IS NOT NULL", Integer.class))
+                .isEqualTo(1);
+    }
+
+    @Test void renewalAndDeleteSerializeWithoutResurrectingTemplate() throws Exception {
+        grant(); capture(start("registered"), "camera");
+        var renewal = lifecycle.startRenewal(MFA_ACTOR, "delete-race", lifecycle.status(ACTOR).activeVersionId());
+        var gate = new CountDownLatch(1);
+        try (var executor = Executors.newFixedThreadPool(2)) {
+            var capture = executor.submit(() -> {
+                gate.await();
+                try { return lifecycle.captureRenewal(MFA_ACTOR, renewal.id(), renewal.challenge(), List.of(bytes("camera"))).state(); }
+                catch (BiometricException error) { return error.code().name(); }
+            });
+            var delete = executor.submit(() -> {
+                gate.await();
+                lifecycle.delete(ACTOR);
+                return true;
+            });
+            gate.countDown();
+            assertThat(capture.get(10, TimeUnit.SECONDS)).isIn("ACTIVE", "CHALLENGE_CONSUMED");
+            assertThat(delete.get(10, TimeUnit.SECONDS)).isTrue();
+        }
+        assertThat(lifecycle.status(ACTOR).activeVersionId()).isNull();
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM biometric.template_versions WHERE wrapped_dek IS NOT NULL", Integer.class))
+                .isZero();
     }
 
     @Test void allMutationsNeedCsrfAndIdentityHeadersCannotAuthenticate() throws Exception {

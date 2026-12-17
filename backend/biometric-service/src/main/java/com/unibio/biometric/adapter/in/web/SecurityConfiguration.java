@@ -25,7 +25,7 @@ class SecurityConfiguration {
                 .formLogin(config -> config.disable()).httpBasic(config -> config.disable()).logout(config -> config.disable())
                 .authorizeHttpRequests(config -> config
                         .requestMatchers("/actuator/health", "/api/v1/biometrics/consent-document").permitAll()
-                        .requestMatchers("/api/v1/biometrics/**").authenticated().anyRequest().denyAll())
+                        .requestMatchers("/api/v1/biometrics/**", "/api/v1/admin/enrollment-batches/**", "/api/v1/admin/operations/**").authenticated().anyRequest().denyAll())
                 // Разрешение cookie на каждом запросе не должно считаться новым входом в SessionManagementFilter.
                 .addFilterBefore(new SessionAuthenticationFilter(identity, problems), AuthorizationFilter.class)
                 .exceptionHandling(config -> config

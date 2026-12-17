@@ -19,20 +19,50 @@ public class CaptureVerifier {
     private final BiometricEnginePort engine;
     private final TemplateCipher cipher;
 
+    @org.springframework.beans.factory.annotation.Value("${BIOMETRIC_PULSE_LOCAL_TEST_ENABLED:false}")
+    private boolean pulseLocalTest;
+    @org.springframework.beans.factory.annotation.Value("${BIOMETRIC_SFACE_LOCAL_THRESHOLD:0.5}")
+    private float localThreshold = 0.5f;
+
+    @jakarta.annotation.PostConstruct
+    void validateThreshold() {
+        if (!Float.isFinite(localThreshold) || localThreshold < 0 || localThreshold > 1) throw new IllegalArgumentException("Invalid SFace threshold");
+    }
+
     public String verify(Actor actor, Template template, String challenge, List<byte[]> frames) {
+        return verify(actor, template, null, challenge, frames);
+    }
+
+    public String verify(Actor actor, Template template, Template previous, String challenge, List<byte[]> frames) {
+        if (previous != null && (!previous.modelVersion().equals(template.modelVersion())
+                || !previous.padModelVersion().equals(template.padModelVersion())
+                || !previous.source().equals(template.source()) || previous.dimension() != template.dimension())) {
+            throw new BiometricException(MODEL_MISMATCH);
+        }
         var presentation = engine.evaluate(frames, challenge, template.padModelVersion());
         if (!template.source().equals(presentation.source()) || !template.padModelVersion().equals(presentation.padModelVersion())) throw new BiometricException(MODEL_MISMATCH);
         if (!"PASS".equals(presentation.decision())) return "PRESENTATION_" + presentation.decision();
         var probe = engine.extract(frames.getFirst(), template.modelVersion());
         if (!probe.qualityPassed()) return "QUALITY_REJECTED";
         requireTemplate(probe, template.modelVersion(), template.source(), template.dimension());
+        try {
+            boolean matches = previous == null || matches(actor, previous, probe.embedding());
+            return matches && matches(actor, template, probe.embedding()) ? null : "FACE_MISMATCH";
+        } finally { Arrays.fill(probe.embedding(), 0); }
+    }
+
+    private boolean matches(Actor actor, Template template, float[] probe) {
         float[] reference = cipher.decrypt(actor.subjectId(), template);
         try {
-            var comparison = engine.compare(reference, probe.embedding(), template.modelVersion(), template.source());
+            var comparison = engine.compare(reference, probe, template.modelVersion(), template.source());
             if (!template.source().equals(comparison.source()) || !template.modelVersion().equals(comparison.modelVersion())
                     || !Float.isFinite(comparison.similarity()) || comparison.similarity() < -1f || comparison.similarity() > 1f) throw new BiometricException(MODEL_MISMATCH);
-            // Этот порог применим только к детерминированным synthetic fixtures.
-            return comparison.similarity() < 0.99999f ? "FACE_MISMATCH" : null;
+            if ("MOCK".equals(template.source())) return comparison.similarity() >= 0.99999f;
+            if (pulseLocalTest && "PULSE".equals(actor.source()) && "LOCAL_TEST".equals(template.source())) {
+                // Предварительный порог локального MVP. Источник не допускается к внешнему dispatch.
+                return comparison.similarity() >= localThreshold;
+            }
+            throw new BiometricException(SOURCE_MISMATCH);
         } finally { Arrays.fill(reference, 0); }
     }
 

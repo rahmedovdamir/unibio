@@ -73,7 +73,7 @@ class VerificationTests {
         when(identity.resolve(COOKIE.getValue())).thenReturn(Optional.of(ACTOR));
         when(photos.get(any())).thenReturn(new EnrollmentPhotoPort.Photo(new byte[]{1}, "MOCK"));
         when(engine.modelInfo()).thenReturn(new BiometricEnginePort.ModelInfo(MODEL, PAD, 2, "MOCK"));
-        when(engine.extract(any(), any())).thenReturn(new BiometricEnginePort.Extracted(new float[]{1, 0}, true, MODEL, "MOCK"));
+        when(engine.extract(any(), any())).thenAnswer(call -> new BiometricEnginePort.Extracted(new float[]{1, 0}, true, MODEL, "MOCK"));
         when(engine.evaluate(any(), any(), any())).thenReturn(new BiometricEnginePort.Presentation("PASS", PAD, "MOCK"));
         when(engine.compare(any(), any(), any(), any())).thenReturn(new BiometricEnginePort.Comparison(1, MODEL, "MOCK"));
     }
@@ -103,7 +103,7 @@ class VerificationTests {
         assertThat(jwt.getSubject()).isEqualTo(ACTOR.subjectId().toString());
         assertThat(jwt.getClaimAsString("operation_id")).isEqualTo(operation.toString());
         assertThat(jwt.getClaimAsString("operation_digest")).isEqualTo(DIGEST);
-        assertThat(jwt.getClaimAsString("purpose")).isEqualTo("attendance.dispatch");
+        assertThat(jwt.getClaimAsString("purpose")).isEqualTo("attendance.dispatch.intent");
         assertThat(jwt.getClaimAsString("environment")).isEqualTo("mock");
         assertThat(jwt.getClaimAsString("session_binding")).isEqualTo(ACTOR.sessionBinding());
         assertThat(jwt.getClaimAsString("template_version")).isEqualTo(lifecycle.status(ACTOR).activeVersionId().toString());
@@ -272,6 +272,108 @@ class VerificationTests {
                 .contentType("application/json").content(new byte[7 * 1024 * 1024 + 1]))
                 .andExpect(status().isPayloadTooLarge());
         verifyNoInteractions(engine);
+    }
+
+    @Test void renewalKeepsOldGrantUntilActivationAndCancelsPendingVerification() {
+        enroll();
+        var operation = UUID.randomUUID();
+        var verified = capture(create(operation));
+        var pending = create(UUID.randomUUID());
+        var version = lifecycle.status(ACTOR).activeVersionId();
+        var actor = new Actor(ACTOR.subjectId(), ACTOR.sessionBinding(), ACTOR.authorizationExpiresAt(),
+                ACTOR.universityIssuer(), ACTOR.externalSubject(), "MOCK", INITIAL);
+        var renewal = lifecycle.startRenewal(actor, "replacement", version);
+        assertThat(verifications.status(actor, verified.id()).grantRef()).isEqualTo(verified.grantRef());
+        lifecycle.captureRenewal(actor, renewal.id(), renewal.challenge(), frames());
+        assertCode(() -> consume(verified, operation), CHALLENGE_CONSUMED);
+        assertThat(verifications.status(actor, pending.id()).state()).isEqualTo("CANCELLED");
+        assertThat(lifecycle.status(actor).activeVersionId()).isNotEqualTo(version);
+        assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM biometric.template_versions WHERE id = ? AND state = 'SUPERSEDED'"
+                + " AND ciphertext IS NULL AND wrapped_dek IS NULL AND nonce IS NULL", Integer.class, version)).isEqualTo(1);
+    }
+
+    @Test void revokeBeforeFinalAuthorizationCancelsConsumedIntent() {
+        var consent = enroll(); var operation = UUID.randomUUID(); var v = capture(create(operation));
+        consume(v, operation);
+        assertThat(verifications.status(ACTOR, v.id()).state()).isEqualTo("DISPATCH_PENDING");
+        var intent = intent(v, operation, consent);
+        lifecycle.revoke(ACTOR, consent);
+        assertCode(() -> verifications.authorizeDispatch(intent), CHALLENGE_CONSUMED);
+        assertThat(auditDispatchCount()).isZero();
+    }
+
+    @Test void finalAuthorizationBeforeRevokeIsRecordedButCannotBeReplayed() {
+        var consent = enroll(); var operation = UUID.randomUUID(); var v = capture(create(operation));
+        consume(v, operation);
+        var intent = intent(v, operation, consent);
+        verifications.authorizeDispatch(intent);
+        lifecycle.revoke(ACTOR, consent);
+        assertThat(verifications.status(ACTOR, v.id()).state()).isEqualTo("DISPATCH_AUTHORIZED");
+        assertCode(() -> verifications.authorizeDispatch(intent), CHALLENGE_CONSUMED);
+        assertThat(auditDispatchCount()).isOne();
+    }
+
+    @Test void renewalAndDeleteInvalidateConsumedButNotYetAuthorizedIntent() {
+        var consent = enroll(); var operation = UUID.randomUUID(); var v = capture(create(operation));
+        consume(v, operation);
+        var first = intent(v, operation, consent);
+        var actor = new Actor(ACTOR.subjectId(), ACTOR.sessionBinding(), ACTOR.authorizationExpiresAt(),
+                ACTOR.universityIssuer(), ACTOR.externalSubject(), "MOCK", INITIAL);
+        var renewal = lifecycle.startRenewal(actor, "replacement", first.versionId());
+        lifecycle.captureRenewal(actor, renewal.id(), renewal.challenge(), frames());
+        assertCode(() -> verifications.authorizeDispatch(first), CHALLENGE_CONSUMED);
+
+        var secondOp = UUID.randomUUID(); var second = capture(create(secondOp)); consume(second, secondOp);
+        var secondIntent = intent(second, secondOp, consent);
+        lifecycle.delete(ACTOR);
+        assertCode(() -> verifications.authorizeDispatch(secondIntent), CHALLENGE_CONSUMED);
+        assertThat(auditDispatchCount()).isZero();
+    }
+
+    @Test void finalAuthorizationDoesNotDependOnTokenTtlAloneAndChecksTuple() throws Exception {
+        var consent = enroll(); var operation = UUID.randomUUID(); var v = capture(create(operation));
+        consume(v, operation);
+        var intent = intent(v, operation, consent);
+        for (var invalid : java.util.List.of(
+                new VerificationService.DispatchIntent(v.id(), ACTOR.subjectId(), operation, DIGEST,
+                        "b".repeat(64), intent.versionId(), consent, "mock"),
+                new VerificationService.DispatchIntent(v.id(), ACTOR.subjectId(), operation, "e".repeat(43),
+                        ACTOR.sessionBinding(), intent.versionId(), consent, "mock"),
+                new VerificationService.DispatchIntent(v.id(), ACTOR.subjectId(), operation, DIGEST,
+                        ACTOR.sessionBinding(), UUID.randomUUID(), consent, "mock"))) {
+            assertCode(() -> verifications.authorizeDispatch(invalid), IDEMPOTENCY_CONFLICT);
+        }
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var barrier = new CountDownLatch(1);
+            java.util.concurrent.Callable<String> call = () -> {
+                barrier.await();
+                try { verifications.authorizeDispatch(intent); return "AUTHORIZED"; }
+                catch (BiometricException error) { return error.code().name(); }
+            };
+            var first = pool.submit(call); var second = pool.submit(call);
+            barrier.countDown();
+            assertThat(List.of(first.get(8, TimeUnit.SECONDS), second.get(8, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder("AUTHORIZED", "CHALLENGE_CONSUMED");
+        }
+        assertThat(auditDispatchCount()).isOne();
+    }
+
+    @Test void expiredPendingIntentCannotBeAuthorizedAfterRestartOrCleanup() {
+        var consent = enroll(); var operation = UUID.randomUUID(); var v = capture(create(operation));
+        consume(v, operation);
+        now.set(INITIAL.plusSeconds(15));
+        assertCode(() -> verifications.authorizeDispatch(intent(v, operation, consent)), CHALLENGE_EXPIRED);
+        assertThat(verifications.purgeExpired()).isOne();
+        assertThat(verifications.status(ACTOR, v.id()).state()).isEqualTo("EXPIRED");
+    }
+
+    private VerificationService.DispatchIntent intent(VerificationService.View v, UUID operation, UUID consent) {
+        return new VerificationService.DispatchIntent(v.id(), ACTOR.subjectId(), operation, DIGEST,
+                ACTOR.sessionBinding(), lifecycle.status(ACTOR).activeVersionId(), consent, "mock");
+    }
+
+    private int auditDispatchCount() {
+        return jdbc.queryForObject("SELECT COUNT(*) FROM biometric.audit WHERE event = 'DISPATCH_AUTHORIZED'", Integer.class);
     }
 
     private UUID enroll() {

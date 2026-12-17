@@ -12,6 +12,7 @@ import com.unibio.biometric.domain.Verification;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -119,16 +120,42 @@ public class VerificationService {
             throw new BiometricException(CHALLENGE_EXPIRED);
         }
         String assertion = assertions.issue(actor, verification, expiry);
-        verifications.state(id, "CONSUMED");
+        verifications.prepareDispatch(id, expiry);
         biometrics.audit(actor.subjectId(), "GRANT_CONSUMED", id, Instant.now(clock));
         return new Dispatch(assertion, expiry);
+    }
+
+    public record DispatchIntent(UUID verificationId, UUID subjectId, UUID operationId,
+                                 String digest, String sessionBinding, UUID versionId, UUID consentId, String environment) {
+        @Override public String toString() { return "DispatchIntent[REDACTED]"; }
+    }
+
+    // Commit перед выходом из RPC. Revoke/delete/renewal используют ту же блокировку профиля.
+    @Transactional(propagation = Propagation.REQUIRED)
+    public void authorizeDispatch(DispatchIntent intent) {
+        if (!"mock".equals(intent.environment()) || intent.sessionBinding() == null
+                || !intent.sessionBinding().matches("[a-f0-9]{64}")) throw new BiometricException(INVALID_OPERATION);
+        var profile = biometrics.lockProfile(intent.subjectId());
+        var v = verifications.find(profile.id(), intent.verificationId())
+                .orElseThrow(() -> new BiometricException(NOT_FOUND));
+        if (!v.operationId().equals(intent.operationId()) || !same(v.operationDigest(), intent.digest())
+                || !same(v.sessionBinding(), intent.sessionBinding()) || !v.versionId().equals(intent.versionId())
+                || !v.consentId().equals(intent.consentId())) throw new BiometricException(IDEMPOTENCY_CONFLICT);
+        requireState(v, "DISPATCH_PENDING");
+        activeProfile(intent.subjectId(), profile, v);
+        Instant now = clock.instant();
+        if (!verifications.authorizeDispatch(v.id(), now)) throw new BiometricException(CHALLENGE_EXPIRED);
+        biometrics.audit(intent.subjectId(), "DISPATCH_AUTHORIZED", v.id(), now);
     }
 
     public int purgeExpired() { return verifications.expire(Instant.now(clock)); }
 
     private Template active(Actor actor, Profile profile, Verification verification) {
         requireActor(actor);
-        var consent = biometrics.latestConsent(actor.subjectId()).orElseThrow(() -> new BiometricException(NO_CONSENT));
+        return activeProfile(actor.subjectId(), profile, verification);
+    }
+    private Template activeProfile(UUID subjectId, Profile profile, Verification verification) {
+        var consent = biometrics.latestConsent(subjectId).orElseThrow(() -> new BiometricException(NO_CONSENT));
         Instant now = Instant.now(clock);
         if (!consent.validAt(now) || !ConsentDocument.VERSION.equals(consent.policyVersion())
                 || !document.hash().equals(consent.documentHash())) throw new BiometricException(NO_CONSENT);
@@ -149,7 +176,8 @@ public class VerificationService {
     }
     private Verification expire(Verification v) {
         if (("WAITING_CAPTURE".equals(v.state()) && !Instant.now(clock).isBefore(v.expiresAt()))
-                || ("VERIFIED".equals(v.state()) && !Instant.now(clock).isBefore(v.grantExpiresAt()))) {
+                || (("VERIFIED".equals(v.state()) || "DISPATCH_PENDING".equals(v.state()))
+                && !Instant.now(clock).isBefore(v.grantExpiresAt()))) {
             verifications.state(v.id(), "EXPIRED");
             return new Verification(v.id(), v.profileId(), v.consentId(), v.versionId(), v.operationId(), v.operationDigest(),
                     v.sessionBinding(), null, null, "EXPIRED", v.expiresAt(), v.grantExpiresAt(), v.failures());

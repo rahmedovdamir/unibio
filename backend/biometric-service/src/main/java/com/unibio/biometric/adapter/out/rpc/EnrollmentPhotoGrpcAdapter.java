@@ -19,12 +19,17 @@ public class EnrollmentPhotoGrpcAdapter implements EnrollmentPhotoPort {
     private final EnrollmentPhotoServiceGrpc.EnrollmentPhotoServiceBlockingStub stub;
     @Override public Photo get(Actor actor) {
         try {
-            var response = stub.withDeadlineAfter(2, TimeUnit.SECONDS).getEnrollmentPhoto(GetEnrollmentPhotoRequest.newBuilder()
+            var response = stub.withDeadlineAfter(25, TimeUnit.SECONDS).getEnrollmentPhoto(GetEnrollmentPhotoRequest.newBuilder()
                     .setSubjectId(actor.subjectId().toString()).setUniversityIssuer(actor.universityIssuer())
                     .setExternalSubject(actor.externalSubject()).build());
             if (!actor.subjectId().toString().equals(response.getSubjectId())) throw new BiometricException(SOURCE_MISMATCH);
-            if (response.getSource() != EnrollmentPhotoSource.ENROLLMENT_PHOTO_SOURCE_MOCK) throw new BiometricException(SOURCE_MISMATCH);
-            return new Photo(response.getImage().toByteArray(), "MOCK");
+            String source = switch (response.getSource()) {
+                case ENROLLMENT_PHOTO_SOURCE_MOCK -> "MOCK";
+                case ENROLLMENT_PHOTO_SOURCE_PULSE -> "PULSE";
+                default -> throw new BiometricException(SOURCE_MISMATCH);
+            };
+            if (!actor.source().equals(source)) throw new BiometricException(SOURCE_MISMATCH);
+            return new Photo(response.getImage().toByteArray(), source);
         } catch (StatusRuntimeException exception) {
             if (exception.getStatus().getCode() == Status.Code.NOT_FOUND
                     || exception.getStatus().getCode() == Status.Code.UNIMPLEMENTED) throw new BiometricException(PHOTO_UNAVAILABLE);

@@ -9,6 +9,31 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.*;
 
 class TemplateCipherTests {
+    @Test void testRotationWritesNewVersionAndOnlyReadsExplicitlyRetainedVersions() {
+        String oldKey = Base64.getEncoder().encodeToString(new byte[32]);
+        byte[] nextBytes = new byte[32];
+        nextBytes[0] = 1;
+        String nextKey = Base64.getEncoder().encodeToString(nextBytes);
+        var before = new LocalTemplateCipher(oldKey);
+        var subject = UUID.randomUUID(); var id = UUID.randomUUID(); var consent = UUID.randomUUID(); var profile = UUID.randomUUID();
+        float[] probe = {1, 0};
+        var old = before.encrypt(subject, id, consent, "model", "MOCK", probe);
+        var template = new Template(id, profile, consent, "model", "pad", 2, "MOCK", old, "ACTIVE", Instant.MAX);
+        var during = new LocalTemplateCipher("mock", "local-test-v2", nextKey, "local-test-v1:" + oldKey);
+        assertThat(during.decrypt(subject, template)).containsExactly(probe);
+        var fresh = during.encrypt(subject, id, consent, "model", "MOCK", probe);
+        assertThat(fresh.keyVersion()).isEqualTo("local-test-v2");
+        assertThatThrownBy(() -> before.decrypt(subject,
+                new Template(id, profile, consent, "model", "pad", 2, "MOCK", fresh, "ACTIVE", Instant.MAX)))
+                .hasMessage("Unknown template key version");
+        var retired = new LocalTemplateCipher("mock", "local-test-v2", nextKey, "");
+        assertThatThrownBy(() -> retired.decrypt(subject, template)).hasMessage("Unknown template key version");
+        assertThatThrownBy(() -> new LocalTemplateCipher("mock", "local-test-v2", oldKey, "local-test-v1:" + oldKey))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> new LocalTemplateCipher("production", "local-test-v1", oldKey, ""))
+                .isInstanceOf(IllegalStateException.class);
+    }
+
     @Test void perTemplateKeysAndAadBindCiphertextToSubjectVersionModelAndConsent() {
         var cipher = new LocalTemplateCipher(Base64.getEncoder().encodeToString(new byte[32]));
         var subject = UUID.randomUUID(); var version = UUID.randomUUID(); var consent = UUID.randomUUID();

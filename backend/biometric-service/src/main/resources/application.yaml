@@ -6,6 +6,21 @@ spring:
     username: ${DB_USERNAME:biometric}
     password: ${DB_PASSWORD:biometric}
     driver-class-name: org.postgresql.Driver
+  kafka:
+    bootstrap-servers: ${BIOMETRIC_KAFKA_BOOTSTRAP:localhost:9092}
+    listener:
+      ack-mode: record
+    consumer:
+      key-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      value-deserializer: org.apache.kafka.common.serialization.StringDeserializer
+      enable-auto-commit: false
+      auto-offset-reset: earliest
+    producer:
+      key-serializer: org.apache.kafka.common.serialization.StringSerializer
+      value-serializer: org.apache.kafka.common.serialization.StringSerializer
+      acks: all
+      properties:
+        max.block.ms: 1000
   flyway:
     enabled: true
     default-schema: biometric
@@ -22,11 +37,26 @@ server:
 biometric:
   mode: ${BIOMETRIC_MODE:mock}
   cleanup-enabled: true
+  ledger-file: ${BIOMETRIC_LEDGER_FILE:}
+  ledger-restore-required: ${BIOMETRIC_LEDGER_RESTORE_REQUIRED:false}
+  ledger-sha256: ${BIOMETRIC_LEDGER_SHA256:}
+  operator-redrive-enabled: ${BIOMETRIC_OPERATOR_REDRIVE_ENABLED:false}
+  batch-enabled: ${BIOMETRIC_BATCH_ENABLED:false}
+  batch-worker-enabled: ${BIOMETRIC_BATCH_WORKER_ENABLED:${biometric.batch-enabled}}
+  kafka-enabled: ${BIOMETRIC_KAFKA_ENABLED:false}
   master-key: ${BIOMETRIC_MASTER_KEY:VLcJBt2WV1ghlD2/DLEb76SJ76Uy9CLkXfTMxUWKWR0=}
+  master-key-version: ${BIOMETRIC_MASTER_KEY_VERSION:local-test-v1}
+  previous-master-keys: ${BIOMETRIC_PREVIOUS_MASTER_KEYS:}
   challenge-key: ${BIOMETRIC_CHALLENGE_KEY:bG9jYWwtYmlvbWV0cmljLWNoYWxsZW5nZS1rZXktMzItYnl0ZXM=}
   dispatch-key: ${DISPATCH_ASSERTION_SIGNING_KEY:bG9jYWwtZGlzcGF0Y2gtYXNzZXJ0aW9uLWtleS0zMi1ieXRlcw==}
   internal:
     port: ${BIOMETRIC_GRPC_PORT:9094}
+    bind-address: ${BIOMETRIC_GRPC_BIND_ADDRESS:127.0.0.1}
+    mtls-required: ${VERIFICATION_SERVER_MTLS_REQUIRED:false}
+    ca: ${VERIFICATION_SERVER_CA:}
+    certificate: ${VERIFICATION_SERVER_CERT:}
+    private-key: ${VERIFICATION_SERVER_KEY:}
+    authorizer-key: ${DISPATCH_AUTHORIZER_SIGNING_KEY:bG9jYWwtZGlzcGF0Y2gtYXV0aG9yaXplci1rZXktMzItYnl0ZXM=}
     signing-key: ${BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY:bG9jYWwtYmlvbWV0cmljLXNlcnZpY2UtaWRlbnRpdHkta2V5LTMyLWJ5dGVz}
   rpc:
     assertion-key: ${USER_ASSERTION_SIGNING_KEY:bG9jYWwtdXNlci1hc3NlcnRpb24ta2V5LTMyLWJ5dGVz}
@@ -43,10 +73,33 @@ biometric:
     engine:
       host: ${ENGINE_GRPC_HOST:localhost}
       port: ${ENGINE_GRPC_PORT:9092}
+      mtls-required: ${BIOMETRIC_ENGINE_MTLS_REQUIRED:false}
+      ca: ${BIOMETRIC_ENGINE_MTLS_CA:}
+      certificate: ${BIOMETRIC_ENGINE_MTLS_CERT:}
+      private-key: ${BIOMETRIC_ENGINE_MTLS_KEY:}
       audience: biometric-engine-mock
       signing-key: ${ENGINE_SERVICE_IDENTITY_SIGNING_KEY:bG9jYWwtZW5naW5lLXNlcnZpY2UtaWRlbnRpdHkta2V5LTMyLWJ5dGVz}
 
 management:
+  tracing:
+    enabled: ${UNIBIO_TELEMETRY_ENABLED:false}
+    sampling:
+      probability: ${UNIBIO_TRACE_SAMPLE:0.1}
+  otlp:
+    logging:
+      export:
+        enabled: false
+    tracing:
+      export:
+        enabled: ${UNIBIO_TELEMETRY_ENABLED:false}
+      endpoint: ${UNIBIO_OTLP_TRACES_URL:http://127.0.0.1:4318/v1/traces}
+    metrics:
+      export:
+        enabled: ${UNIBIO_TELEMETRY_ENABLED:false}
+        url: ${UNIBIO_OTLP_METRICS_URL:http://127.0.0.1:4318/v1/metrics}
+  metrics:
+    tags:
+      service: ${spring.application.name}
   endpoints:
     web:
       exposure:

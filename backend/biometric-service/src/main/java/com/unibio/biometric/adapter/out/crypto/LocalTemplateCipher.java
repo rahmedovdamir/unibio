@@ -3,6 +3,7 @@ package com.unibio.biometric.adapter.out.crypto;
 import com.unibio.biometric.application.port.TemplateCipher;
 import com.unibio.biometric.domain.Template;
 import com.unibio.biometric.domain.Template.ProtectedTemplate;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
@@ -15,17 +16,63 @@ import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.Arrays;
 import java.util.Base64;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.UUID;
 
 @Component
 public class LocalTemplateCipher implements TemplateCipher {
-    private static final String KEY_VERSION = "local-test-v1";
-    private final byte[] masterKey;
+    private static final String DEFAULT_VERSION = "local-test-v1";
+    private static final String DEVELOPMENT_KEY = "VLcJBt2WV1ghlD2/DLEb76SJ76Uy9CLkXfTMxUWKWR0=";
+    private final String activeVersion;
+    private final Map<String, byte[]> keys;
     private final SecureRandom random = new SecureRandom();
 
-    public LocalTemplateCipher(@Value("${biometric.master-key}") String encodedKey) {
-        masterKey = Base64.getDecoder().decode(encodedKey);
-        if (masterKey.length != 32) throw new IllegalArgumentException("Local wrapping key must contain 32 bytes");
+    public LocalTemplateCipher(String encodedKey) {
+        this("mock", DEFAULT_VERSION, encodedKey, "");
+    }
+
+    @Autowired
+    public LocalTemplateCipher(@Value("${biometric.mode:mock}") String mode,
+                               @Value("${biometric.master-key-version:local-test-v1}") String activeVersion,
+                               @Value("${biometric.master-key}") String encodedKey,
+                               @Value("${biometric.previous-master-keys:}") String previous) {
+        if (!"mock".equals(mode)) throw new IllegalStateException("Local wrapping is only available in mock mode");
+        this.activeVersion = requireVersion(activeVersion);
+        byte[] active = decode(encodedKey);
+        if (!DEFAULT_VERSION.equals(activeVersion) && Arrays.equals(active, decode(DEVELOPMENT_KEY))) {
+            throw new IllegalArgumentException("Rotated wrapping version requires a new key");
+        }
+        var configured = new HashMap<String, byte[]>();
+        configured.put(activeVersion, active);
+        if (!previous.isEmpty()) {
+            String[] entries = previous.split(",", -1);
+            if (entries.length > 4) throw new IllegalArgumentException("Too many retained wrapping keys");
+            for (String entry : entries) {
+                String[] parts = entry.split(":", -1);
+                if (parts.length != 2) throw new IllegalArgumentException("Invalid wrapping key entry");
+                String version = requireVersion(parts[0]);
+                byte[] key = decode(parts[1]);
+                if (configured.containsKey(version) || configured.values().stream().anyMatch(existing -> Arrays.equals(existing, key))) {
+                    throw new IllegalArgumentException("Wrapping versions must have distinct keys");
+                }
+                configured.put(version, key);
+            }
+        }
+        this.keys = Map.copyOf(configured);
+    }
+
+    private static String requireVersion(String version) {
+        if (!version.matches("local-test-[A-Za-z0-9._-]{1,48}")) throw new IllegalArgumentException("Invalid wrapping key version");
+        return version;
+    }
+
+    private static byte[] decode(String encoded) {
+        byte[] key;
+        try { key = Base64.getDecoder().decode(encoded); }
+        catch (IllegalArgumentException malformed) { throw new IllegalArgumentException("Invalid Base64 wrapping key"); }
+        if (key.length != 32) throw new IllegalArgumentException("Local wrapping key must contain 32 bytes");
+        return key;
     }
 
     @Override public ProtectedTemplate encrypt(UUID subjectId, UUID versionId, UUID consentId,
@@ -36,9 +83,9 @@ public class LocalTemplateCipher implements TemplateCipher {
         byte[] aad = aad(subjectId, versionId, consentId, model, source, vector.length);
         try {
             byte[] ciphertext = crypt(Cipher.ENCRYPT_MODE, dek, nonce, aad, plaintext);
-            byte[] wrapped = crypt(Cipher.ENCRYPT_MODE, masterKey, wrapNonce, aad, dek);
+            byte[] wrapped = crypt(Cipher.ENCRYPT_MODE, keys.get(activeVersion), wrapNonce, aad, dek);
             return new ProtectedTemplate(ciphertext,
-                    ByteBuffer.allocate(12 + wrapped.length).put(wrapNonce).put(wrapped).array(), nonce, KEY_VERSION);
+                    ByteBuffer.allocate(12 + wrapped.length).put(wrapNonce).put(wrapped).array(), nonce, activeVersion);
         } finally {
             Arrays.fill(dek, (byte) 0);
             Arrays.fill(plaintext, (byte) 0);
@@ -47,10 +94,11 @@ public class LocalTemplateCipher implements TemplateCipher {
 
     @Override public float[] decrypt(UUID subjectId, Template template) {
         var material = template.material();
-        if (!KEY_VERSION.equals(material.keyVersion())) throw new IllegalStateException("Unknown template key version");
+        byte[] key = keys.get(material.keyVersion());
+        if (key == null) throw new IllegalStateException("Unknown template key version");
         byte[] aad = aad(subjectId, template.id(), template.consentId(), template.modelVersion(), template.source(), template.dimension());
         byte[] wrapped = material.wrappedDek();
-        byte[] dek = crypt(Cipher.DECRYPT_MODE, masterKey, Arrays.copyOf(wrapped, 12), aad,
+        byte[] dek = crypt(Cipher.DECRYPT_MODE, key, Arrays.copyOf(wrapped, 12), aad,
                 Arrays.copyOfRange(wrapped, 12, wrapped.length));
         byte[] plaintext = null;
         try {

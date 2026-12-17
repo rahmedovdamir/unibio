@@ -16,7 +16,7 @@ public class ProblemResponses {
     public HttpStatus status(BiometricException.Code code) {
         return switch (code) {
             case AUTH_REQUIRED -> HttpStatus.UNAUTHORIZED;
-            case IDENTITY_SOURCE_UNSUPPORTED, NO_CONSENT -> HttpStatus.FORBIDDEN;
+            case IDENTITY_SOURCE_UNSUPPORTED, NO_CONSENT, STEP_UP_REQUIRED, BATCH_FORBIDDEN -> HttpStatus.FORBIDDEN;
             case NOT_FOUND -> HttpStatus.NOT_FOUND;
             case ALREADY_ACTIVE, ENROLLMENT_IN_PROGRESS, IDEMPOTENCY_CONFLICT, CHALLENGE_CONSUMED, MODEL_MISMATCH,
                     PROFILE_REQUIRED, PROFILE_VERSION_CONFLICT -> HttpStatus.CONFLICT;

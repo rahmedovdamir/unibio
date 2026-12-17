@@ -32,7 +32,7 @@ public class JwtDispatchAssertions implements DispatchAssertions {
     @Override public String issue(Actor actor, Verification verification, Instant expiresAt) {
         var claims = JwtClaimsSet.builder().issuer("biometric-service").subject(actor.subjectId().toString())
                 .audience(List.of("mirea-integration-service")).id(verification.id().toString())
-                .issuedAt(Instant.now(clock)).expiresAt(expiresAt).claim("purpose", "attendance.dispatch")
+                .issuedAt(Instant.now(clock)).expiresAt(expiresAt).claim("purpose", "attendance.dispatch.intent")
                 .claim("environment", "mock").claim("operation_id", verification.operationId().toString())
                 .claim("operation_digest", verification.operationDigest()).claim("session_binding", actor.sessionBinding())
                 .claim("template_version", verification.versionId().toString()).claim("consent_id", verification.consentId().toString()).build();

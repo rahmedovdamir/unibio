@@ -14,5 +14,7 @@ public interface VerificationRepository {
     void rejected(UUID id, int failures);
     void verified(UUID id, String grantHash, Instant expiresAt);
     void state(UUID id, String state);
+    void prepareDispatch(UUID id, Instant expiresAt);
+    boolean authorizeDispatch(UUID id, Instant now);
     int expire(Instant now);
 }

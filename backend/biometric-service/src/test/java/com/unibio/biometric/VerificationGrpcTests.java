@@ -52,8 +52,9 @@ class VerificationGrpcTests {
     @BeforeEach void setup() throws Exception {
         String name = InProcessServerBuilder.generateName();
         server = InProcessServerBuilder.forName(name).directExecutor()
-                .addService(new VerificationGrpcController(service, identity))
-                .intercept(new VerificationServiceIdentityInterceptor(KEY, Clock.fixed(NOW, ZoneOffset.UTC))).build().start();
+                .addService(new VerificationGrpcController(service, identity, null))
+                .intercept(new VerificationServiceIdentityInterceptor(KEY,
+                        VerificationServiceIdentityInterceptor.MOCK_AUTHORIZER_KEY, false, Clock.fixed(NOW, ZoneOffset.UTC))).build().start();
         channel = InProcessChannelBuilder.forName(name).directExecutor().build();
         when(identity.resolve(SESSION)).thenReturn(Optional.of(ACTOR));
     }
@@ -119,6 +120,47 @@ class VerificationGrpcTests {
         doThrow(new IllegalStateException("private upstream details")).when(service).create(any(), any(), any(), any());
         assertThatThrownBy(() -> caller.createChallenge(request(UUID.randomUUID())))
                 .isInstanceOf(StatusRuntimeException.class).hasMessage("INTERNAL: INTERNAL_ERROR");
+    }
+
+    @Test void finalAuthorizationRequiresSeparateIdentityAndANonRevokedSession() {
+        var request = com.unibio.verification.grpc.contract.AuthorizeDispatchRequest.newBuilder()
+                .setSubjectId(UUID.randomUUID().toString()).setVerificationId(UUID.randomUUID().toString())
+                .setOperationId(UUID.randomUUID().toString()).setOperationDigest(DIGEST).setSessionBinding("a".repeat(64))
+                .setTemplateVersionId(UUID.randomUUID().toString()).setConsentId(UUID.randomUUID().toString())
+                .setEnvironment("mock").build();
+        var attendance = token("attendance-service", "biometric-service", "unibio-internal", NOW, NOW.plusSeconds(30), KEY);
+        assertStatus(() -> caller(attendance).authorizeDispatch(request), Status.Code.UNAUTHENTICATED);
+        var authKey = VerificationServiceIdentityInterceptor.MOCK_AUTHORIZER_KEY;
+        var wrongPurpose = token("mirea-integration-service", "biometric-dispatch", "unibio-internal",
+                NOW, NOW.plusSeconds(30), authKey);
+        assertStatus(() -> caller(wrongPurpose).authorizeDispatch(request), Status.Code.UNAUTHENTICATED);
+        var encoder = new NimbusJwtEncoder(new ImmutableSecret<>(Base64.getDecoder().decode(authKey)));
+        String correct = encoder.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(),
+                JwtClaimsSet.builder().issuer("unibio-internal").subject("mirea-integration-service")
+                        .audience(List.of("biometric-dispatch")).issuedAt(NOW).expiresAt(NOW.plusSeconds(30))
+                        .claim("purpose", "attendance.finalize").build())).getTokenValue();
+        assertStatus(() -> caller(correct).authorizeDispatch(request), Status.Code.UNAUTHENTICATED);
+        verifyNoInteractions(service);
+        when(identity.permitsDispatch(UUID.fromString(request.getSubjectId()), request.getSessionBinding())).thenReturn(true);
+        assertThat(caller(correct).authorizeDispatch(request).getAuthorized()).isTrue();
+        verify(service).authorizeDispatch(any());
+        assertStatus(() -> caller(correct).createChallenge(request(UUID.randomUUID())), Status.Code.UNAUTHENTICATED);
+    }
+
+    @Test void dispatchTraceMetadataIsNarrowAndDuplicateOrInvalidValuesAreIgnored() {
+        var headers = new Metadata();
+        var key = Metadata.Key.of("traceparent", Metadata.ASCII_STRING_MARSHALLER);
+        var valid = "00-aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa-bbbbbbbbbbbbbbbb-01";
+        headers.put(key, valid);
+        headers.put(Metadata.Key.of("baggage", Metadata.ASCII_STRING_MARSHALLER), "secret=synthetic");
+        assertThat(VerificationServiceIdentityInterceptor.traceparent(headers)).isEqualTo(valid);
+        headers.put(key, valid);
+        assertThat(VerificationServiceIdentityInterceptor.traceparent(headers)).isNull();
+        for (String invalid : List.of("00-" + "0".repeat(32) + "-bbbbbbbbbbbbbbbb-01", "synthetic-password", valid + "-extra")) {
+            headers.discardAll(key);
+            headers.put(key, invalid);
+            assertThat(VerificationServiceIdentityInterceptor.traceparent(headers)).isNull();
+        }
     }
 
     private static CreateChallengeRequest request(UUID operation) {

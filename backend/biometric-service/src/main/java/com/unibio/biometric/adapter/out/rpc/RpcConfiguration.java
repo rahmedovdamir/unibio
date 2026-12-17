@@ -12,6 +12,12 @@ import io.grpc.ManagedChannel;
 import io.grpc.ManagedChannelBuilder;
 import io.grpc.Metadata;
 import io.grpc.MethodDescriptor;
+import io.grpc.netty.shaded.io.grpc.netty.GrpcSslContexts;
+import io.grpc.netty.shaded.io.grpc.netty.NettyChannelBuilder;
+
+import javax.net.ssl.SSLException;
+import java.io.File;
+import java.util.stream.Stream;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 
@@ -47,7 +53,27 @@ class RpcConfiguration {
                 };
             }
         };
-        return ManagedChannelBuilder.forAddress(endpoint.getHost(), endpoint.getPort()).usePlaintext()
-                .maxInboundMessageSize(2 * 1024 * 1024).intercept(identity).build();
+        return transport(endpoint).maxInboundMessageSize(2 * 1024 * 1024).intercept(identity).build();
+    }
+
+    private static ManagedChannelBuilder<?> transport(RpcProperties.Endpoint endpoint) {
+        var tls = Stream.of(endpoint.getCa(), endpoint.getCertificate(), endpoint.getPrivateKey());
+        if (!endpoint.isMtlsRequired()) {
+            if (tls.anyMatch(value -> value != null && !value.isBlank())) {
+                throw new IllegalStateException("RPC certificates provided without enabling mTLS");
+            }
+            return ManagedChannelBuilder.forAddress(endpoint.getHost(), endpoint.getPort()).usePlaintext();
+        }
+        if (tls.anyMatch(value -> value == null || value.isBlank())) {
+            throw new IllegalStateException("Incomplete RPC mTLS configuration");
+        }
+        try {
+            var context = GrpcSslContexts.forClient().trustManager(new File(endpoint.getCa()))
+                    .keyManager(new File(endpoint.getCertificate()), new File(endpoint.getPrivateKey())).build();
+            // Netty сверяет имя endpoint с SAN. Переопределения authority нет.
+            return NettyChannelBuilder.forAddress(endpoint.getHost(), endpoint.getPort()).sslContext(context);
+        } catch (SSLException | IllegalArgumentException invalid) {
+            throw new IllegalStateException("Invalid RPC mTLS material");
+        }
     }
 }
