@@ -8,7 +8,8 @@ public record LocalSession(
         String tokenHash,
         UUID userId,
         Instant expiresAt,
-        Instant revokedAt) {
+        Instant revokedAt,
+        Instant mfaVerifiedAt) {
 
     public LocalSession {
         if (tokenHash == null || !tokenHash.matches("[0-9a-f]{64}")) {
@@ -16,10 +17,17 @@ public record LocalSession(
         }
         Objects.requireNonNull(userId, "userId must not be null");
         Objects.requireNonNull(expiresAt, "expiresAt must not be null");
+        if (mfaVerifiedAt != null && !mfaVerifiedAt.isBefore(expiresAt)) {
+            throw new IllegalArgumentException("MFA must be verified before session expiry");
+        }
     }
 
     public static LocalSession issue(String tokenHash, UUID userId, Instant expiresAt) {
-        return new LocalSession(tokenHash, userId, expiresAt, null);
+        return issue(tokenHash, userId, expiresAt, null);
+    }
+
+    public static LocalSession issue(String tokenHash, UUID userId, Instant expiresAt, Instant mfaVerifiedAt) {
+        return new LocalSession(tokenHash, userId, expiresAt, null, mfaVerifiedAt);
     }
 
     public boolean isUsableAt(Instant now) {
@@ -31,6 +39,6 @@ public record LocalSession(
         if (revokedAt != null) {
             return this;
         }
-        return new LocalSession(tokenHash, userId, expiresAt, now);
+        return new LocalSession(tokenHash, userId, expiresAt, now, mfaVerifiedAt);
     }
 }

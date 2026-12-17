@@ -49,6 +49,8 @@ public abstract class AbstractIdentityComponentTest {
 
     @BeforeEach
     void resetIdentityComponent() {
+        jdbcTemplate.update("DELETE FROM identity.login_generations");
+        jdbcTemplate.update("DELETE FROM identity.account_consent_revocations");
         jdbcTemplate.update("DELETE FROM identity.account_consents");
         jdbcTemplate.update("DELETE FROM identity.login_attempts");
         jdbcTemplate.update("DELETE FROM identity.local_sessions");

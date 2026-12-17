@@ -62,12 +62,26 @@ class SessionGrpcContractTests extends AbstractIdentityComponentTest {
         var claims = assertion.getJWTClaimsSet();
         assertThat(claims.getSubject()).isEqualTo(session.userId().toString());
         assertThat(claims.getAudience()).containsExactly("biometric-service");
+        assertThat(claims.getStringListClaim("roles")).containsExactly("STUDENT");
         assertThat(claims.getStringClaim("session_binding")).hasSize(64);
+        assertThat(claims.getClaim("mfa_verified_at")).isNull();
         assertThat(claims.getExpirationTime().toInstant()).isEqualTo(now.get().plusSeconds(30));
         assertThat(response.getIdentityAssertion()).doesNotContain(session.sessionToken());
         sessions.logout(session.sessionToken());
         rejected(Status.Code.UNAUTHENTICATED, () -> client("biometric-service", "identity-service", 60)
                 .resolveSession(ResolveSessionRequest.newBuilder().setSessionToken(session.sessionToken()).build()));
+    }
+
+    @Test void resolvingSessionNeverRefreshesThePersistedMfaTime() throws Exception {
+        var verifiedAt = now.get();
+        var session = login.establish(new VerifiedIdentity("mock.issuer", "subject", "profile", IdentitySource.MOCK),
+                new VerifiedProfile("Student", IdentitySource.MOCK), verifiedAt);
+        now.set(verifiedAt.plusSeconds(30));
+        var response = client("biometric-service", "identity-service", 60).resolveSession(
+                ResolveSessionRequest.newBuilder().setSessionToken(session.sessionToken()).build());
+        var claims = SignedJWT.parse(response.getIdentityAssertion()).getJWTClaimsSet();
+        assertThat(claims.getIssueTime().toInstant()).isEqualTo(now.get());
+        assertThat(((Number) claims.getClaim("mfa_verified_at")).longValue()).isEqualTo(verifiedAt.getEpochSecond());
     }
 
     @Test void rejectsMissingWrongCallerAudienceAndExcessiveLifetime() {
@@ -77,6 +91,20 @@ class SessionGrpcContractTests extends AbstractIdentityComponentTest {
         rejected(Status.Code.UNAUTHENTICATED, () -> client("biometric-service", "integration-service", 60).resolveSession(request));
         rejected(Status.Code.UNAUTHENTICATED, () -> client("biometric-service", "identity-service", 120).resolveSession(request));
         rejected(Status.Code.UNAUTHENTICATED, () -> client("biometric-service", "identity-service", -1).resolveSession(request));
+    }
+
+    @Test void onlyBiometricCanCheckDispatchBindingWithoutReceivingAnIdentityAssertion() {
+        var session = login.establish(new VerifiedIdentity("mock.issuer", "subject", "profile", IdentitySource.MOCK),
+                new VerifiedProfile("Student", IdentitySource.MOCK));
+        var request = com.unibio.identity.grpc.contract.CheckDispatchSessionRequest.newBuilder()
+                .setSubjectId(session.userId().toString())
+                .setSessionBinding(sessions.resolve(session.sessionToken()).orElseThrow().session().tokenHash()).build();
+        rejected(Status.Code.PERMISSION_DENIED, () -> client("attendance-service", "identity-service", 60).checkDispatchSession(request));
+        var bio = client("biometric-service", "identity-service", 60);
+        assertThat(bio.checkDispatchSession(request).getActive()).isTrue();
+        assertThat(bio.checkDispatchSession(request.toBuilder().setSubjectId(java.util.UUID.randomUUID().toString()).build()).getActive()).isFalse();
+        sessions.logout(session.sessionToken());
+        assertThat(bio.checkDispatchSession(request).getActive()).isFalse();
     }
 
     @Test void attendanceReceivesItsOwnAudienceRatherThanBiometricAssertion() throws Exception {

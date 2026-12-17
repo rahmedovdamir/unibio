@@ -32,7 +32,14 @@ public class SessionServiceIdentityInterceptor implements ServerInterceptor {
             call.close(Status.UNAUTHENTICATED.withDescription("Service identity is invalid"), new Metadata());
             return new ServerCall.Listener<>() {};
         }
-        if (!"biometric-service".equals(subject) && !"attendance-service".equals(subject)) {
+        String method = call.getMethodDescriptor().getFullMethodName();
+        boolean allowed = switch (method) {
+            case "unibio.identity.v1.SessionService/CheckDispatchSession" -> "biometric-service".equals(subject);
+            case "unibio.identity.v1.SessionService/ResolveSession" ->
+                    "biometric-service".equals(subject) || "attendance-service".equals(subject);
+            default -> false;
+        };
+        if (!allowed) {
             call.close(Status.PERMISSION_DENIED.withDescription("Service is not authorized"), new Metadata());
             return new ServerCall.Listener<>() {};
         }

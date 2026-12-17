@@ -43,6 +43,8 @@ unibio:
       token-ttl: ${LOCAL_SESSION_TTL:12h}
   integration:
     client:
+      auth-mode: ${MIREA_AUTH_MODE:mock}
+      credential-deadline: ${INTEGRATION_AUTH_DEADLINE:30s}
       host: ${INTEGRATION_GRPC_HOST:localhost}
       port: ${INTEGRATION_GRPC_PORT:9091}
       deadline: ${INTEGRATION_GRPC_DEADLINE:5s}
@@ -54,6 +56,25 @@ unibio:
         token-ttl: ${SERVICE_IDENTITY_TOKEN_TTL:60s}
 
 management:
+  tracing:
+    enabled: ${UNIBIO_TELEMETRY_ENABLED:false}
+    sampling:
+      probability: ${UNIBIO_TRACE_SAMPLE:0.1}
+  otlp:
+    logging:
+      export:
+        enabled: false
+    tracing:
+      export:
+        enabled: ${UNIBIO_TELEMETRY_ENABLED:false}
+      endpoint: ${UNIBIO_OTLP_TRACES_URL:http://127.0.0.1:4318/v1/traces}
+    metrics:
+      export:
+        enabled: ${UNIBIO_TELEMETRY_ENABLED:false}
+        url: ${UNIBIO_OTLP_METRICS_URL:http://127.0.0.1:4318/v1/metrics}
+  metrics:
+    tags:
+      service: ${spring.application.name}
   endpoints:
     web:
       exposure:

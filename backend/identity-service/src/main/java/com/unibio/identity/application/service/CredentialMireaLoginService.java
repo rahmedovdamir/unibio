@@ -11,7 +11,14 @@ import com.unibio.identity.domain.exception.LoginAttemptValidationException;
 import com.unibio.identity.domain.model.LoginAttempt;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
+import com.unibio.identity.application.exception.IntegrationUnavailableException;
+import com.unibio.identity.application.port.out.LoginBindingRepository;
+import com.unibio.identity.application.port.out.LoginBindingRepository.Pending;
+import com.unibio.identity.application.port.out.UniversityIdentityPort.Bind;
+import com.unibio.identity.application.port.out.UniversityIdentityPort.BindReceipt;
+import com.unibio.identity.application.port.out.UniversityIdentityPort.CredentialResult;
+import com.unibio.identity.application.port.out.UniversityIdentityPort.LoginStatus;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Instant;
@@ -33,8 +40,10 @@ public class CredentialMireaLoginService implements CredentialMireaLoginUseCase 
     private final LoginFlowPolicy policy;
     private final Clock clock;
 
+    private final LoginBindingRepository bindings;
+    private final TransactionTemplate transactions;
+
     @Override
-    @Transactional
     public LoginResponse login(String login, String password, boolean accepted, String version, String documentHash) {
         document.verify(accepted, version, documentHash);
         if (login == null || login.isBlank() || login.length() > 200
@@ -43,52 +52,154 @@ public class CredentialMireaLoginService implements CredentialMireaLoginUseCase 
         }
         String reference = tokens.generate();
         String binding = tokens.generate();
-        Instant startedAt = Instant.now(clock);
-        var result = university.login(reference, hashes.hash(binding), login, password);
-        Instant now = Instant.now(clock);
-        Instant expires = result.expiresAt().isBefore(startedAt.plus(policy.attemptTtl()))
-                ? result.expiresAt() : startedAt.plus(policy.attemptTtl());
-        if (!now.isBefore(expires)) {
-            throw new ExternalAuthenticationException();
-        }
-        String attemptHash = hashes.hash(reference);
-        LoginAttempt attempt = LoginAttempt.create(attemptHash, hashes.hash(binding), LOGIN_CONTEXT, expires);
-        attempts.save(attempt);
-        consents.record(attemptHash, version, documentHash, now, now.plusSeconds(365L * 24 * 60 * 60));
-        if (result.authenticated()) {
-            attempts.save(attempt.consume(hashes.hash(binding), LOGIN_CONTEXT, now));
-            return authenticated(attemptHash, result);
-        }
-        return new LoginResponse("CHALLENGE_REQUIRED", reference, binding, null, expires);
+        String browser = hashes.hash(binding);
+        Instant start = clock.instant();
+        CredentialResult result = university.login(reference, browser, login, password);
+        if (terminal(result)) return stopped(result);
+        Instant expires = earlier(start.plus(policy.attemptTtl()), result.expiresAt());
+        String hash = hashes.hash(reference);
+        LoginAttempt attempt = LoginAttempt.create(hash, browser, LOGIN_CONTEXT, expires);
+        Pending pending = transactions.execute(tx -> {
+            Instant now = clock.instant();
+            if (!now.isBefore(expires)) throw new ExternalAuthenticationException();
+            attempts.save(attempt);
+            consents.record(hash, version, documentHash, now, now.plusSeconds(365L * 24 * 60 * 60));
+            return stage(attempt, result, null);
+        });
+        return pending == null ? challenge(reference, binding, expires) : bind(pending);
     }
 
     @Override
-    @Transactional
     public LoginResponse completeMfa(String reference, String binding, String code) {
+        validate(reference, binding);
+        if (code == null || !code.matches("[0-9]{6}")) throw new IllegalArgumentException("Invalid MFA code");
+        String hash = hashes.hash(reference);
+        String browser = hashes.hash(binding);
+        transactions.executeWithoutResult(tx -> requireChallenge(hash, browser));
+        // Ни вызов MFA, ни bind не удерживают транзакцию Identity.
+        CredentialResult result = university.completeMfa(reference, browser, code);
+        Instant verifiedAt = result.verifiedMockMfa() ? clock.instant() : null;
+        return switch (result.status()) {
+            case FAILED, REQUIRED_ACTION -> {
+                transactions.executeWithoutResult(tx -> attempts.save(
+                        requireChallenge(hash, browser).consume(browser, LOGIN_CONTEXT, clock.instant())));
+                yield stopped(result);
+            }
+            case CHALLENGE_REQUIRED -> {
+                Instant expires = transactions.execute(tx -> {
+                    var attempt = requireChallenge(hash, browser);
+                    Instant deadline = earlier(attempt.expiresAt(), result.expiresAt());
+                    if (!clock.instant().isBefore(deadline)) throw new ExternalAuthenticationException();
+                    attempts.save(LoginAttempt.create(hash, browser, LOGIN_CONTEXT, deadline));
+                    return deadline;
+                });
+                yield challenge(reference, binding, expires);
+            }
+            case AUTHENTICATED -> bind(transactions.execute(tx ->
+                    stage(requireChallenge(hash, browser), result, verifiedAt)));
+        };
+    }
+
+    @Override
+    public LoginResponse resume(String reference, String binding) {
+        validate(reference, binding);
+        String hash = hashes.hash(reference);
+        String browser = hashes.hash(binding);
+        Pending pending = transactions.execute(tx -> {
+            requireActive(hash, browser);
+            var found = bindings.find(hash, browser).orElseThrow(ExternalAuthenticationException::new);
+            if (!clock.instant().isBefore(found.bindUntil())) throw new ExternalAuthenticationException();
+            bindings.claimResume(hash);
+            return found;
+        });
+        return bind(pending);
+    }
+
+    private Pending stage(LoginAttempt attempt, CredentialResult result, Instant verifiedAt) {
+        if (result.status() == LoginStatus.CHALLENGE_REQUIRED) return null;
+        if (result.status() != LoginStatus.AUTHENTICATED || result.pendingReference() == null
+                || result.identity() == null || result.profile() == null
+                || result.verifiedMockMfa() != (verifiedAt != null)) throw new ExternalAuthenticationException();
+        Instant until = earlier(attempt.expiresAt(), result.expiresAt());
+        var identity = result.identity();
+        long generation = bindings.reserve(identity.issuer(), identity.externalSubject());
+        var user = sessions.resolveAccount(identity, result.profile());
+        if (!clock.instant().isBefore(until)) throw new ExternalAuthenticationException();
+        var command = new Bind(result.pendingReference(), attempt.stateHash(), attempt.browserBindingHash(),
+                identity.issuer(), identity.externalSubject(), user, generation);
+        Pending pending = new Pending(command, until, verifiedAt);
+        bindings.save(pending);
+        return pending;
+    }
+
+    private LoginResponse bind(Pending pending) {
+        Bind cmd = pending.command();
+        BindReceipt receipt = bindOnceOrRetry(cmd);
+        if (receipt == null || receipt.id() == null || !cmd.userId().equals(receipt.userId())
+                || cmd.generation() != receipt.generation() || !cmd.pendingReference().equals(receipt.pendingReference())
+                || receipt.expiresAt() == null) throw new ExternalAuthenticationException();
+        return transactions.execute(tx -> {
+            var attempt = requireActive(cmd.attemptHash(), cmd.bindingHash());
+            var current = bindings.find(cmd.attemptHash(), cmd.bindingHash())
+                    .filter(saved -> saved.command().equals(cmd)).orElseThrow(ExternalAuthenticationException::new);
+            bindings.activate(cmd);
+            consents.bind(cmd.attemptHash(), cmd.userId());
+            var session = sessions.activateBound(cmd, current.mfaVerifiedAt(), receipt.expiresAt());
+            bindings.finish(cmd, hashes.hash(session.sessionToken()), receipt.id());
+            Instant now = clock.instant();
+            if (!now.isBefore(current.bindUntil()) || !now.isBefore(session.expiresAt())) {
+                throw new ExternalAuthenticationException();
+            }
+            attempts.save(attempt.consume(cmd.bindingHash(), LOGIN_CONTEXT, now));
+            return new LoginResponse("AUTHENTICATED", null, null, session.sessionToken(), session.expiresAt());
+        });
+    }
+
+    private BindReceipt bindOnceOrRetry(Bind cmd) {
+        try {
+            return university.bind(cmd);
+        } catch (IntegrationUnavailableException lostResponse) {
+            // Повторяется только идемпотентный bind с тем же поколением, не пароль/OTP.
+            return university.bind(cmd);
+        }
+    }
+
+    private LoginAttempt requireActive(String hash, String browser) {
+        var attempt = attempts.findByStateHashForUpdate(hash)
+                .orElseThrow(() -> new LoginAttemptValidationException(UNKNOWN_STATE));
+        attempt.consume(browser, LOGIN_CONTEXT, clock.instant());
+        return attempt;
+    }
+
+    private LoginAttempt requireChallenge(String hash, String browser) {
+        var attempt = requireActive(hash, browser);
+        if (bindings.find(hash, browser).isPresent()) throw new ExternalAuthenticationException();
+        return attempt;
+    }
+
+    private static void validate(String reference, String binding) {
         if (reference == null || !reference.matches("[A-Za-z0-9_-]{43}")) {
             throw new LoginAttemptValidationException(UNKNOWN_STATE);
         }
-        if (binding == null || binding.isBlank()) {
+        if (binding == null || binding.isBlank() || binding.length() > 128) {
             throw new LoginAttemptValidationException(BROWSER_BINDING_MISMATCH);
         }
-        if (code == null || !code.matches("[0-9]{6}")) {
-            throw new IllegalArgumentException("Invalid MFA code");
-        }
-        String hash = hashes.hash(reference);
-        LoginAttempt attempt = attempts.findByStateHashForUpdate(hash)
-                .orElseThrow(() -> new LoginAttemptValidationException(UNKNOWN_STATE));
-        attempt.consume(hashes.hash(binding), LOGIN_CONTEXT, Instant.now(clock));
-        var result = university.completeMfa(reference, hashes.hash(binding), code);
-        if (!result.authenticated() || !Instant.now(clock).isBefore(result.expiresAt())) {
-            throw new ExternalAuthenticationException();
-        }
-        attempts.save(attempt.consume(hashes.hash(binding), LOGIN_CONTEXT, Instant.now(clock)));
-        return authenticated(hash, result);
     }
 
-    private LoginResponse authenticated(String hash, UniversityIdentityPort.CredentialResult result) {
-        var session = sessions.establish(result.identity(), result.profile());
-        consents.bind(hash, session.userId());
-        return new LoginResponse("AUTHENTICATED", null, null, session.sessionToken(), session.expiresAt());
+    private static Instant earlier(Instant first, Instant second) {
+        if (second == null) throw new ExternalAuthenticationException();
+        return first.isBefore(second) ? first : second;
+    }
+
+    private static boolean terminal(CredentialResult result) {
+        return result.status() == LoginStatus.FAILED || result.status() == LoginStatus.REQUIRED_ACTION;
+    }
+
+    private static LoginResponse stopped(CredentialResult result) {
+        return new LoginResponse(result.status().name(), null, null, null, null);
+    }
+
+    private static LoginResponse challenge(String reference, String binding, Instant expires) {
+        return new LoginResponse("CHALLENGE_REQUIRED", reference, binding, null, expires);
     }
 }

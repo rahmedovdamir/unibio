@@ -5,6 +5,7 @@ import com.unibio.identity.application.port.in.LogoutUseCase;
 import com.unibio.identity.application.port.in.ResolveSessionUseCase;
 import com.unibio.identity.application.port.out.ExternalAccountLinkRepository;
 import com.unibio.identity.application.port.out.LocalSessionRepository;
+import com.unibio.identity.application.port.out.LoginBindingRepository;
 import com.unibio.identity.application.port.out.TokenHashPort;
 import com.unibio.identity.application.port.out.UserRepository;
 import lombok.RequiredArgsConstructor;
@@ -26,6 +27,7 @@ public class SessionApplicationService implements ResolveSessionUseCase, LogoutU
     private final ExternalAccountLinkRepository accountLinks;
     private final TokenHashPort tokenHashes;
     private final Clock clock;
+    private final LoginBindingRepository bindings;
 
     @Override
     @Transactional(readOnly = true)
@@ -33,12 +35,25 @@ public class SessionApplicationService implements ResolveSessionUseCase, LogoutU
         if (!isTokenShapeValid(sessionToken)) {
             return Optional.empty();
         }
-        Instant now = Instant.now(clock);
-        return sessions.findByTokenHash(tokenHashes.hash(sessionToken))
+        return resolveHash(tokenHashes.hash(sessionToken));
+    }
+
+    @Override
+    @Transactional(readOnly = true)
+    public boolean permitsDispatch(java.util.UUID subjectId, String binding) {
+        return subjectId != null && binding != null && binding.matches("[a-f0-9]{64}")
+                && resolveHash(binding).filter(actor -> subjectId.equals(actor.user().id())
+                && actor.externalAccount().source() == com.unibio.identity.domain.model.IdentitySource.MOCK).isPresent();
+    }
+
+    private Optional<AuthenticatedUser> resolveHash(String hash) {
+        Instant now = clock.instant();
+        return sessions.findByTokenHash(hash)
                 .filter(session -> session.isUsableAt(now))
                 .flatMap(session -> users.findById(session.userId())
                         .filter(user -> user.isActive() && user.id().equals(session.userId()))
                         .flatMap(user -> accountLinks.findByUserId(user.id())
+                                .filter(link -> bindings.current(session.tokenHash(), link))
                                 .map(link -> new AuthenticatedUser(user, link, session))));
     }
 

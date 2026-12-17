@@ -9,7 +9,7 @@ import org.springframework.security.config.annotation.web.builders.HttpSecurity;
 import org.springframework.security.config.annotation.web.configuration.EnableWebSecurity;
 import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
+import org.springframework.security.web.access.intercept.AuthorizationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 
@@ -40,18 +40,20 @@ class SecurityConfiguration {
                 .logout(logout -> logout.disable())
                 .authorizeHttpRequests(authorize -> authorize
                         .requestMatchers(
+                                "/auth-check", "/auth-check.js", "/auth-check.css",
                                 "/api/v1/auth/mirea/login",
                                 "/api/v1/auth/mirea/mfa",
+                                "/api/v1/auth/mirea/resume",
                                 "/api/v1/auth/account-consent",
                                 "/api/v1/auth/session",
                                 "/actuator/health",
                                 "/actuator/info",
                                 "/actuator/prometheus").permitAll()
-                        .requestMatchers("/api/v1/auth/logout", "/api/v1/me").authenticated()
+                        .requestMatchers("/api/v1/auth/account-consent/revoke", "/api/v1/auth/logout", "/api/v1/me").authenticated()
                         .anyRequest().denyAll())
                 .addFilterBefore(
                         new SessionAuthenticationFilter(sessions, cookies),
-                        UsernamePasswordAuthenticationFilter.class)
+                        AuthorizationFilter.class)
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint((request, response, exception) -> problems.write(
                                 response,

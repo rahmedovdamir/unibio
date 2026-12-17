@@ -66,8 +66,12 @@ public class SessionAssertionTokens {
                 .claim("session_exp", actor.session().expiresAt().getEpochSecond())
                 .claim("university_issuer", actor.externalAccount().issuer())
                 .claim("external_subject", actor.externalAccount().externalSubject())
-                .claim("source", actor.externalAccount().source().name()).build();
-        return signer.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims))
+                .claim("source", actor.externalAccount().source().name())
+                .claim("roles", actor.user().roles().stream().map(Enum::name).sorted().toList());
+        if (actor.session().mfaVerifiedAt() != null) {
+            claims.claim("mfa_verified_at", actor.session().mfaVerifiedAt().getEpochSecond());
+        }
+        return signer.encode(JwtEncoderParameters.from(JwsHeader.with(MacAlgorithm.HS256).build(), claims.build()))
                 .getTokenValue();
     }
 

@@ -29,15 +29,25 @@ public class AuthController {
 
     private final CredentialMireaLoginUseCase credentialLogin;
     private final AccountConsentDocument consentDocument;
+    private final com.unibio.identity.application.port.out.AccountConsentRepository consents;
     private final LogoutUseCase logout;
     private final SessionCookieService cookies;
 
     @GetMapping("/account-consent")
     ResponseEntity<Map<String, String>> consent() {
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(Map.of(
-                "version", AccountConsentDocument.VERSION,
-                "text", AccountConsentDocument.TEXT,
-                "hash", consentDocument.hash(), "purpose", "ACCOUNT_ACCESS", "source", "MOCK"));
+                "version", consentDocument.version(),
+                "text", consentDocument.text(),
+                "hash", consentDocument.hash(), "purpose", "ACCOUNT_ACCESS", "source", consentDocument.source()));
+    }
+
+    @PostMapping("/account-consent/revoke")
+    ResponseEntity<Void> revokeConsent(@org.springframework.security.core.annotation.AuthenticationPrincipal AuthenticatedUser actor,
+                                       HttpServletResponse response) {
+        consents.revoke(actor.user().id());
+        cookies.clearSessionCookie(response);
+        cookies.clearLoginCookie(response);
+        return ResponseEntity.noContent().cacheControl(CacheControl.noStore()).build();
     }
 
     @PostMapping("/mirea/login")
@@ -56,14 +66,27 @@ public class AuthController {
                 cookies.readBrowserBinding(request), body.code()), response);
     }
 
+    @PostMapping("/mirea/resume")
+    ResponseEntity<LoginResult> resume(@RequestBody ResumeRequest body,
+                                       HttpServletRequest request, HttpServletResponse response) {
+        return loginResponse(credentialLogin.resume(body.challengeReference(), cookies.readBrowserBinding(request)),
+                response);
+    }
+
+    record ResumeRequest(String challengeReference) {
+        @Override public String toString() { return "ResumeRequest[REDACTED]"; }
+    }
+
     private ResponseEntity<LoginResult> loginResponse(
             CredentialMireaLoginUseCase.LoginResponse result,
             HttpServletResponse response) {
         if (result.sessionToken() != null) {
             cookies.setSessionCookie(response, result.sessionToken(), result.expiresAt());
             cookies.clearLoginCookie(response);
-        } else {
+        } else if (result.browserBinding() != null) {
             cookies.setLoginCookie(response, result.browserBinding(), result.expiresAt());
+        } else {
+            cookies.clearLoginCookie(response);
         }
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
                 new LoginResult(result.status(), result.challengeReference(), result.expiresAt()));
@@ -84,6 +107,7 @@ public class AuthController {
     }
 
     record LoginResult(String status, String challengeReference, Instant expiresAt) {
+        @Override public String toString() { return "LoginResult[" + status + "]"; }
     }
 
     @GetMapping("/session")

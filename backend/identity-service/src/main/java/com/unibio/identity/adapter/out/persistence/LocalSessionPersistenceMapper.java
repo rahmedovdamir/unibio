@@ -9,7 +9,7 @@ final class LocalSessionPersistenceMapper {
 
     static LocalSession toDomain(LocalSessionJpaEntity entity) {
         return new LocalSession(
-                entity.getTokenHash(), entity.getUserId(), entity.getExpiresAt(), entity.getRevokedAt());
+                entity.getTokenHash(), entity.getUserId(), entity.getExpiresAt(), entity.getRevokedAt(), entity.getMfaVerifiedAt());
     }
 
     static LocalSessionJpaEntity toEntity(LocalSession session) {
@@ -18,6 +18,7 @@ final class LocalSessionPersistenceMapper {
         entity.setUserId(session.userId());
         entity.setExpiresAt(session.expiresAt());
         entity.setRevokedAt(session.revokedAt());
+        entity.setMfaVerifiedAt(session.mfaVerifiedAt());
         return entity;
     }
 }

@@ -14,6 +14,8 @@ public class IntegrationGrpcClientProperties {
     private String host = "localhost";
     private int port = 9091;
     private Duration deadline = Duration.ofSeconds(5);
+    private Duration credentialDeadline = Duration.ofSeconds(30);
+    private String authMode = "mock";
     private final ServiceIdentity serviceIdentity = new ServiceIdentity();
 
     @Getter

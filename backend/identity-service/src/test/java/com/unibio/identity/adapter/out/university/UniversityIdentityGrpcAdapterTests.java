@@ -3,6 +3,11 @@ package com.unibio.identity.adapter.out.university;
 import com.unibio.identity.application.port.out.UniversityIdentityPort;
 import com.unibio.identity.domain.model.IdentitySource;
 import com.unibio.integration.grpc.contract.CompleteLoginRequest;
+import com.unibio.integration.grpc.contract.CredentialLoginRequest;
+import com.unibio.integration.grpc.contract.UniversityLoginResult;
+import com.unibio.integration.grpc.contract.UniversityLoginStatus;
+import com.unibio.identity.application.exception.ExternalAuthenticationException;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import com.unibio.integration.grpc.contract.CompleteLoginResponse;
 import com.unibio.integration.grpc.contract.GetVerifiedProfileRequest;
 import com.unibio.integration.grpc.contract.GetVerifiedProfileResponse;
@@ -46,10 +51,11 @@ class UniversityIdentityGrpcAdapterTests {
     private ManagedChannel channel;
     private Server server;
     private UniversityIdentityGrpcAdapter adapter;
+    private IntegrationGrpcClientProperties properties;
 
     @BeforeEach
     void setUp() throws Exception {
-        IntegrationGrpcClientProperties properties = new IntegrationGrpcClientProperties();
+        properties = new IntegrationGrpcClientProperties();
         properties.setDeadline(Duration.ofSeconds(1));
         properties.getServiceIdentity().setIssuer("unibio-internal");
         properties.getServiceIdentity().setAudience("mirea-integration-service");
@@ -113,8 +119,66 @@ class UniversityIdentityGrpcAdapterTests {
         };
     }
 
+    @Test
+    void explicitNonSuccessStatesAndUnsupportedRealSourceNeverBecomeAuthenticated() {
+        for (var state : new String[] {"CHALLENGE_REQUIRED", "REQUIRED_ACTION", "FAILED"}) {
+            var outcome = adapter.login("reference", "browser", state, "fixture");
+            assertThat(outcome.status().name()).isEqualTo(state);
+            assertThat(outcome.identity()).isNull();
+        }
+        for (var state : new String[] {"UNSPECIFIED", "PULSE", "MISSING_REF", "AMBIGUOUS", "UNKNOWN"}) {
+            assertThatThrownBy(() -> adapter.login("reference", "browser", state, "fixture"))
+                    .isInstanceOf(ExternalAuthenticationException.class);
+        }
+    }
+
+    @Test
+    void pulseRequiresExplicitModeFixedNamespaceAndNeverClaimsFreshMfa() {
+        assertThatThrownBy(() -> adapter.login("reference", "browser", "PULSE_VALID", "fixture"))
+                .isInstanceOf(ExternalAuthenticationException.class);
+        properties.setAuthMode("pulse");
+        var result = adapter.login("reference", "browser", "PULSE_VALID", "fixture");
+        assertThat(result.identity().source()).isEqualTo(IdentitySource.PULSE);
+        assertThat(result.identity().issuer()).isEqualTo("urn:unibio:provider:pulse");
+        assertThat(result.verifiedMockMfa()).isFalse();
+        for (String invalid : new String[]{"PULSE", "PULSE_FAKE_MFA", "MOCK_COLLISION"}) {
+            assertThatThrownBy(() -> adapter.login("reference", "browser", invalid, "fixture"))
+                    .isInstanceOf(ExternalAuthenticationException.class);
+        }
+    }
+
     private static final class MockIdentityRpc
             extends UniversityIdentityServiceGrpc.UniversityIdentityServiceImplBase {
+
+        @Override
+        public void loginWithCredentials(CredentialLoginRequest request, StreamObserver<UniversityLoginResult> out) {
+            var response = UniversityLoginResult.newBuilder();
+            switch (request.getLogin()) {
+                case "PULSE_VALID", "PULSE_FAKE_MFA", "MOCK_COLLISION" -> response
+                        .setStatus(UniversityLoginStatus.UNIVERSITY_LOGIN_STATUS_AUTHENTICATED)
+                        .setIssuer("urn:unibio:provider:pulse").setExternalSubject("fixture-subject").setDisplayName("Synthetic")
+                        .setPendingReference(java.util.UUID.randomUUID().toString()).setExpiresAtUnix(NOW.plusSeconds(120).getEpochSecond())
+                        .setVerifiedMockMfa(request.getLogin().equals("PULSE_FAKE_MFA"))
+                        .setSource(request.getLogin().equals("MOCK_COLLISION") ? UniversityIdentitySource.UNIVERSITY_IDENTITY_SOURCE_MOCK
+                                : UniversityIdentitySource.UNIVERSITY_IDENTITY_SOURCE_PULSE);
+                case "PULSE", "MISSING_REF" -> {
+                    response.setStatus(UniversityLoginStatus.UNIVERSITY_LOGIN_STATUS_AUTHENTICATED)
+                            .setIssuer("fixture").setExternalSubject("subject").setDisplayName("Synthetic");
+                    if (request.getLogin().equals("PULSE")) {
+                        response.setSource(UniversityIdentitySource.UNIVERSITY_IDENTITY_SOURCE_PULSE)
+                                .setPendingReference(java.util.UUID.randomUUID().toString());
+                    } else {
+                        response.setSource(UniversityIdentitySource.UNIVERSITY_IDENTITY_SOURCE_MOCK);
+                    }
+                }
+                case "AMBIGUOUS" -> response.setStatus(UniversityLoginStatus.UNIVERSITY_LOGIN_STATUS_REQUIRED_ACTION)
+                        .setVerifiedMockMfa(true);
+                case "UNKNOWN" -> response.setStatusValue(51);
+                default -> response.setStatus(UniversityLoginStatus.valueOf("UNIVERSITY_LOGIN_STATUS_" + request.getLogin()));
+            }
+            out.onNext(response.build());
+            out.onCompleted();
+        }
 
         @Override
         public void startLogin(StartLoginRequest request, StreamObserver<StartLoginResponse> responseObserver) {

@@ -15,6 +15,8 @@ import com.unibio.identity.application.port.out.UserRepository;
 import com.unibio.identity.domain.exception.LoginAttemptValidationException;
 import com.unibio.identity.domain.model.ExternalAccountLink;
 import com.unibio.identity.domain.model.LocalSession;
+import com.unibio.identity.domain.model.IdentitySource;
+import com.unibio.identity.application.port.out.UniversityIdentityPort.Bind;
 import com.unibio.identity.domain.model.LoginAttempt;
 import com.unibio.identity.domain.model.User;
 import lombok.RequiredArgsConstructor;
@@ -95,8 +97,19 @@ public class MireaLoginApplicationService implements StartMireaLoginUseCase, Com
 
     @Transactional
     public MireaLoginCompletion establish(VerifiedIdentity verified, VerifiedProfile profile) {
+        return establish(verified, profile, null);
+    }
+
+    @Transactional
+    public MireaLoginCompletion establish(VerifiedIdentity verified, VerifiedProfile profile, Instant mfaVerifiedAt) {
+        return rotate(resolveAccount(verified, profile), mfaVerifiedAt, Instant.MAX);
+    }
+
+    UUID resolveAccount(VerifiedIdentity verified, VerifiedProfile profile) {
         Instant now = Instant.now(clock);
-        if (verified.source() != profile.source()) {
+        if (verified.source() != profile.source()
+                || !verified.issuer().equals(verified.issuer().strip())
+                || (verified.source() == IdentitySource.PULSE) != "urn:unibio:provider:pulse".equals(verified.issuer())) {
             throw new ExternalAuthenticationException();
         }
         ExternalAccountLink accountLink = accountLinks
@@ -114,20 +127,35 @@ public class MireaLoginApplicationService implements StartMireaLoginUseCase, Com
                     verified.source());
         } else {
             user = users.findById(accountLink.userId()).orElseThrow(ExternalAuthenticationException::new);
-            if (!user.isActive()) {
+            if (!user.isActive() || accountLink.source() != verified.source()) {
                 throw new ExternalAuthenticationException();
             }
             accountLink = accountLink.updateVerifiedProfile(profile.displayName(), verified.source());
         }
         accountLinks.save(accountLink);
+        return user.id();
+    }
 
-        sessions.findAllByUserIdForUpdate(user.id()).stream()
+    MireaLoginCompletion activateBound(Bind command, Instant mfaVerifiedAt, Instant boundUntil) {
+        accountLinks.findByIssuerAndExternalSubject(command.issuer(), command.subject())
+                .filter(link -> link.source() == ("urn:unibio:provider:pulse".equals(command.issuer()) ? IdentitySource.PULSE : IdentitySource.MOCK)
+                        && link.userId().equals(command.userId()))
+                .orElseThrow(ExternalAuthenticationException::new);
+        users.findById(command.userId()).filter(User::isActive).orElseThrow(ExternalAuthenticationException::new);
+        return rotate(command.userId(), mfaVerifiedAt, boundUntil);
+    }
+
+    private MireaLoginCompletion rotate(UUID userId, Instant mfaVerifiedAt, Instant boundUntil) {
+        var previous = sessions.findAllByUserIdForUpdate(userId);
+        Instant now = clock.instant();
+        if (!now.isBefore(boundUntil)) throw new ExternalAuthenticationException();
+        previous.stream()
                 .map(session -> session.revoke(now))
                 .forEach(sessions::save);
         String sessionToken = tokenGenerator.generate();
-        Instant sessionExpiresAt = now.plus(sessionPolicy.tokenTtl());
-        sessions.save(LocalSession.issue(tokenHashes.hash(sessionToken), user.id(), sessionExpiresAt));
-        return new MireaLoginCompletion(sessionToken, sessionExpiresAt, user.id());
+        Instant sessionExpiresAt = earlier(now.plus(sessionPolicy.tokenTtl()), boundUntil);
+        sessions.save(LocalSession.issue(tokenHashes.hash(sessionToken), userId, sessionExpiresAt, mfaVerifiedAt));
+        return new MireaLoginCompletion(sessionToken, sessionExpiresAt, userId);
     }
 
     private static Instant earlier(Instant first, Instant second) {

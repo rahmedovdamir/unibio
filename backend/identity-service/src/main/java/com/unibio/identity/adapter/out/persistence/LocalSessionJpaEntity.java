@@ -30,4 +30,7 @@ class LocalSessionJpaEntity {
 
     @Column(name = "revoked_at")
     private Instant revokedAt;
+
+    @Column(name = "mfa_verified_at")
+    private Instant mfaVerifiedAt;
 }
