@@ -3,6 +3,7 @@
 Перед запуском выполните ./mvnw verify в четырёх Java-сервисах и установите Engine.
 """
 
+import argparse
 import base64
 import http.client
 import json
@@ -16,6 +17,9 @@ import uuid
 from http.cookies import SimpleCookie
 from pathlib import Path
 from xml.etree import ElementTree
+
+from dev_engine_mtls import issue, issue_verification
+from dispatch_trace_probe import Collector
 
 ROOT = Path(__file__).resolve().parents[1]
 SERVICES = ("mirea-integration-service", "identity-service", "biometric-service", "attendance-service")
@@ -66,11 +70,24 @@ class Client:
             connection.close()
 
 
+def run_verification_probes(python, directory, pki, port, env):
+    wrong_ca = directory / "wrong-verification-ca"
+    issue_verification(wrong_ca)
+    subprocess.run([str(python), str(ROOT / "tools/verification_tls_probe.py"), str(pki), str(wrong_ca), str(port)],
+                   env=env, check=True)
+
+
 def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--engine-mtls", action="store_true", help="включить взаимный TLS только на Biometric ↔ Engine")
+    parser.add_argument("--verification-mtls", action="store_true", help="включить mTLS на Attendance/Integration → Biometric")
+    parser.add_argument("--dispatch-trace", action="store_true", help="проверить связанный OTLP трейс финального допуска")
+    options = parser.parse_args()
     paths = {service: classpath(service) for service in SERVICES}
     directory = Path(tempfile.mkdtemp(prefix="unibio-e2e-"))
     processes, logs = [], []
     success = False
+    collector = None
     try:
         ports = {service: free_port() for service in SERVICES}
         identity_rpc, integration_rpc, biometric_rpc, engine_rpc = (free_port() for _ in range(4))
@@ -88,6 +105,33 @@ def main():
                     "ENGINE_GRPC_HOST": "127.0.0.1", "ENGINE_GRPC_PORT": str(engine_rpc),
                     "GRPC_SERVER_PORT": str(integration_rpc), "DB_USERNAME": "sa", "DB_PASSWORD": "",
                     "SPRING_DATASOURCE_DRIVER_CLASS_NAME": "org.h2.Driver", "SPRING_JPA_DATABASE_PLATFORM": "org.hibernate.dialect.H2Dialect"})
+
+        if options.engine_mtls:
+            pki = directory / "pki"
+            issue(pki)
+            env.update({"ENGINE_MTLS_REQUIRED": "true", "ENGINE_MTLS_CA": str(pki / "ca.crt"),
+                        "ENGINE_MTLS_CERT": str(pki / "engine.crt"), "ENGINE_MTLS_KEY": str(pki / "engine.key"),
+                        "BIOMETRIC_ENGINE_MTLS_REQUIRED": "true", "BIOMETRIC_ENGINE_MTLS_CA": str(pki / "ca.crt"),
+                        "BIOMETRIC_ENGINE_MTLS_CERT": str(pki / "client.crt"),
+                        "BIOMETRIC_ENGINE_MTLS_KEY": str(pki / "client.key")})
+
+        if options.dispatch_trace:
+            collector = Collector()
+            env.update({"UNIBIO_TELEMETRY_ENABLED": "true", "UNIBIO_TRACE_SAMPLE": "1.0",
+                        "UNIBIO_OTLP_TRACES_URL": collector.endpoint,
+                        "MANAGEMENT_OTLP_METRICS_EXPORT_ENABLED": "false",
+                        "MANAGEMENT_TRACING_OPENTELEMETRY_EXPORT_SCHEDULE_DELAY": "100ms"})
+
+        if options.verification_mtls:
+            verification_pki = directory / "verification-pki"
+            issue_verification(verification_pki)
+            for role, name in (("VERIFICATION_SERVER", "server"), ("ATTENDANCE_VERIFICATION", "attendance"),
+                               ("INTEGRATION_VERIFICATION", "integration")):
+                env.update({role + "_MTLS_REQUIRED": "true", role + "_CA": str(verification_pki / "ca.crt"),
+                            role + "_CERT": str(verification_pki / f"{name}.crt"),
+                            role + "_KEY": str(verification_pki / f"{name}.key")})
+            for key in ("DISPATCH_AUTHORIZER_SIGNING_KEY", "BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY"):
+                env[key] = base64.b64encode(os.urandom(32)).decode("ascii")
 
         def start(command, cwd, name, overrides=None):
             output = (directory / f"{name}.log").open("w")
@@ -121,12 +165,19 @@ def main():
                         raise RuntimeError(f"Startup timed out: {service}") from None
                     time.sleep(0.2)
         identity, biometric, attendance = (ports[s] for s in SERVICES[1:])
+        if options.verification_mtls:
+            run_verification_probes(python, directory, verification_pki, biometric_rpc, env)
         client.request(identity, "GET", "/api/v1/auth/session")
         consent = client.request(identity, "GET", "/api/v1/auth/account-consent")
         login = client.request(identity, "POST", "/api/v1/auth/mirea/login", {
             "login": "student", "password": "mock-password", "consentAccepted": True,
             "consentVersion": consent["version"], "consentHash": consent["hash"]})
         client.request(identity, "POST", "/api/v1/auth/mirea/mfa", {"challengeReference": login["challengeReference"], "code": "123456"})
+        schedule_path = "/api/v1/schedule?from=2026-12-14&to=2026-12-20"
+        Client().request(attendance, "GET", schedule_path, expected=401)
+        schedule = client.request(attendance, "GET", schedule_path)
+        assert schedule["source"] == "MOCK" and len(schedule["lessons"]) == 5
+        client.request(attendance, "GET", "/api/v1/schedule?from=2026-12-20&to=2026-12-14", expected=400)
         consent = client.request(biometric, "GET", "/api/v1/biometrics/consent-document")
         receipt = client.request(biometric, "POST", "/api/v1/biometrics/consents", {
             "accepted": True, "version": consent["version"], "documentHash": consent["hash"]}, 201)
@@ -135,6 +186,17 @@ def main():
         result = client.request(biometric, "POST", f"/api/v1/biometrics/enrollments/{enrollment['id']}/capture",
                                 {"challenge": enrollment["challenge"], "frames": frames})
         assert result["state"] == "ACTIVE"
+        profile = client.request(biometric, "GET", "/api/v1/biometrics/me")
+        request = {"expectedActiveVersionId": profile["activeVersionId"]}
+        renewal = client.request(biometric, "POST", "/api/v1/biometrics/renewals", request, 201, "e2e-renewal")
+        assert client.request(biometric, "POST", "/api/v1/biometrics/renewals", request, 201, "e2e-renewal") == renewal
+        assert renewal["state"] == "PENDING_CONFIRMATION"
+        assert client.request(biometric, "GET", "/api/v1/biometrics/me")["activeVersionId"] == profile["activeVersionId"]
+        capture_path = f"/api/v1/biometrics/renewals/{renewal['id']}/capture"
+        capture_request = {"challenge": renewal["challenge"], "frames": frames}
+        assert client.request(biometric, "POST", capture_path, capture_request)["state"] == "ACTIVE"
+        assert client.request(biometric, "GET", "/api/v1/biometrics/me")["activeVersionId"] != profile["activeVersionId"]
+        assert client.request(biometric, "POST", capture_path, capture_request, 409)["code"] == "CHALLENGE_CONSUMED"
         qr = str(uuid.uuid4())
         attempt = client.request(attendance, "POST", "/api/v1/attendance/attempts", {"qr_payload": qr}, 201, "e2e-attempt")
         verification = client.request(biometric, "POST", f"/api/v1/biometrics/verifications/{attempt['verification_id']}/capture",
@@ -147,9 +209,16 @@ def main():
         assert client.request(attendance, "POST", path, body) == confirmed
         client.request(biometric, "POST", f"/api/v1/biometrics/consents/{receipt['id']}/revoke", expected=204)
         client.request(attendance, "POST", "/api/v1/attendance/attempts", {"qr_payload": str(uuid.uuid4())}, 403, "e2e-revoked")
+        if collector is not None:
+            collector.verify([qr, verification["grantRef"], "mock-password", client.cookies.get("__Host-unibio")])
+            print("PASS: gRPC client/server OTLP spans share trace ID and parent; no fixture secrets exported")
         success = True
-        print("PASS: login/MFA → enrollment → verification → MOCK confirmed; duplicate and revoked consent checked")
+        print("PASS: login/MFA, owned schedule, enrollment → renewal → verification → MOCK confirmed; retry, replay and revoke checked")
+        if options.engine_mtls:
+            print("PASS: Biometric → Engine uses required mTLS with a trusted mock CA")
     finally:
+        if collector is not None:
+            collector.close()
         for process in reversed(processes):
             process.terminate()
         for process in processes:

@@ -1,0 +1,68 @@
+name: Backend checks
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  backend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: biometric
+          POSTGRES_USER: unibio_ci
+          POSTGRES_PASSWORD: local-ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U unibio_ci -d biometric"
+          --health-interval 5s
+          --health-timeout 4s
+          --health-retries 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+          cache-dependency-path: backend/**/pom.xml
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: latest-known
+          require-checksums: true
+      - name: Java contracts, architecture, migrations, and Kafka
+        run: |
+          for service in identity-service mirea-integration-service biometric-service attendance-service; do
+            (cd "backend/$service" && ./mvnw -B verify)
+          done
+      - name: Python Engine and protobuf generation
+        working-directory: backend/biometric-engine
+        run: |
+          uv sync --locked --group codegen
+          uv run --locked --group codegen python tools/generate_proto.py
+          git diff --exit-code -- src/com/unibio/engine/v1/
+          uv run --locked pytest -m "not models"
+      - name: OpenAPI, Compose and mock HTTP/gRPC end to end
+        run: |
+          python3 tools/check_contracts.py
+          python3 tools/mock_auth_check.py --restart
+          docker compose --env-file .env.example --profile biometric config --quiet
+          docker compose --env-file .env.example -f docker-compose.yaml -f docker-compose.https.yaml --profile biometric config --quiet
+          python3 tools/mock_e2e.py
+          python3 tools/mock_e2e.py --engine-mtls --verification-mtls --dispatch-trace
+      - name: PostgreSQL biometric lifecycle and verification
+        working-directory: backend/biometric-service
+        run: |
+          ./mvnw -B -Dtest=BiometricLifecycleTests,VerificationTests test \
+            -Dspring.datasource.url=jdbc:postgresql://localhost:5432/biometric \
+            -Dspring.datasource.username=unibio_ci \
+            -Dspring.datasource.password=local-ci-only \
+            -Dspring.datasource.driver-class-name=org.postgresql.Driver
