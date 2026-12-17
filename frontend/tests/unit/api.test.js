@@ -69,3 +69,25 @@ test('пустые 202 и 204 не требуют JSON, ошибочный JSON 
   stub(() => new Response('{', { status: 200, headers: { 'Content-Type': 'application/json' } }));
   await assert.rejects(api.me(), { code: 'INVALID_RESPONSE' });
 });
+
+test('при потере ответа на отметку статус читаем без повторной отправки QR', async () => {
+  const calls = [];
+  stub((url, options) => {
+    calls.push([url, options.method]);
+    if (options.method === 'GET') return respond({ status: 'CONFIRMED' });
+    assert.equal(options.headers['X-XSRF-TOKEN'], 'fixture/value');
+    const body = JSON.parse(options.body);
+    if (url.endsWith('/attempts')) {
+      assert.deepEqual(body, { qr_payload: id });
+      assert.equal(options.headers['Idempotency-Key'], 'attempt-key');
+      return respond({ attempt_id: id }, 201);
+    }
+    assert.deepEqual(body, { qr_payload: id, grant_ref: 'single-use' });
+    throw new TypeError('network');
+  });
+  const attempt = await api.startAttempt(id, 'attempt-key');
+  await assert.rejects(api.confirm(attempt.attempt_id, id, 'single-use'), { code: 'NETWORK' });
+  assert.equal((await api.attempt(id)).status, 'CONFIRMED');
+  const root = '/api/v1/attendance/attempts';
+  assert.deepEqual(calls, [[root, 'POST'], [root + '/' + id + '/confirm', 'POST'], [root + '/' + id, 'GET']]);
+});
