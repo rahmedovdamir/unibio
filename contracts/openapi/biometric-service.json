@@ -1,7 +1,7 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "UniBio Biometric Service — synthetic lifecycle",
+    "title": "UniBio Biometric Service",
     "version": "0.1.0"
   },
   "servers": [
@@ -17,10 +17,10 @@
   "paths": {
     "/biometrics/consent-document": {
       "get": {
-        "summary": "Get synthetic consent document",
+        "summary": "Get biometric consent document",
         "responses": {
           "200": {
-            "description": "Get synthetic consent document",
+            "description": "Get biometric consent document",
             "content": {
               "application/json": {
                 "schema": {
@@ -112,10 +112,10 @@
     },
     "/biometrics/consents": {
       "post": {
-        "summary": "Record synthetic consent",
+        "summary": "Record biometric consent",
         "responses": {
           "201": {
-            "description": "Record synthetic consent",
+            "description": "Record biometric consent",
             "content": {
               "application/json": {
                 "schema": {
@@ -292,89 +292,12 @@
         }
       }
     },
-    "/biometrics/verifications/{id}/capture": {
-      "post": {
-        "summary": "Verify capture for an Attendance-bound transaction",
-        "responses": {
-          "200": {
-            "description": "Verification result; no images, embeddings or scores",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Verification"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Request rejected; inspect stable code",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Id"
-          },
-          {
-            "$ref": "#/components/parameters/Csrf"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/Capture"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/biometrics/verifications/{id}": {
-      "get": {
-        "summary": "Get own session-bound verification and unconsumed grant",
-        "responses": {
-          "200": {
-            "description": "Current transaction state; grant reference only while valid and verified",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Verification"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Request rejected; inspect stable code",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Id"
-          }
-        ]
-      }
-    },
     "/biometrics/renewals": {
       "post": {
-        "summary": "Start a MOCK renewal after recent MFA; replacement bytes come only from the server source",
+        "summary": "Request renewal (requires verified fresh MFA, currently unavailable for Pulse)",
         "responses": {
           "201": {
-            "description": "Start a MOCK renewal after recent MFA; replacement bytes come only from the server source",
+            "description": "Request renewal (requires verified fresh MFA, currently unavailable for Pulse)",
             "content": {
               "application/json": {
                 "schema": {
@@ -512,178 +435,6 @@
           }
         }
       }
-    },
-    "/admin/enrollment-batches": {
-      "post": {
-        "summary": "Queue approved synthetic enrollment candidates after admin MFA",
-        "description": "Requires batch option, MOCK Identity, signed ADMIN role, current MFA, active target test consents.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Csrf"
-          },
-          {
-            "$ref": "#/components/parameters/Idempotency"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "subjects"
-                ],
-                "properties": {
-                  "subjects": {
-                    "type": "array",
-                    "minItems": 1,
-                    "maxItems": 500,
-                    "uniqueItems": true,
-                    "items": {
-                      "type": "string",
-                      "format": "uuid"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "202": {
-            "description": "Owned MOCK batch; requested includes ineligible or duplicate targets, states count admitted jobs",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BatchSummary"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Request rejected; inspect stable code",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/admin/enrollment-batches/{id}": {
-      "get": {
-        "summary": "Read aggregate batch status for its initiating administrator",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Id"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Owned MOCK batch; requested includes ineligible or duplicate targets, states count admitted jobs",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BatchSummary"
-                }
-              }
-            }
-          },
-          "default": {
-            "description": "Request rejected; inspect stable code",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/admin/operations/outbox/{eventId}/redrive": {
-      "post": {
-        "summary": "Resume one eligible synthetic operation (operator opt-in)",
-        "description": "Requires MOCK ADMIN and recent confirmed MFA; only one redrive, no attendance dispatch.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Csrf"
-          },
-          {
-            "name": "eventId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Existing item queued"
-          },
-          "default": {
-            "description": "Request rejected; inspect stable code",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/admin/operations/batches/{batchId}/jobs/{jobId}/redrive": {
-      "post": {
-        "summary": "Resume one eligible synthetic operation (operator opt-in)",
-        "description": "Requires MOCK ADMIN and recent confirmed MFA; only one redrive, no attendance dispatch.",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/Csrf"
-          },
-          {
-            "name": "batchId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          },
-          {
-            "name": "jobId",
-            "in": "path",
-            "required": true,
-            "schema": {
-              "type": "string",
-              "format": "uuid"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "Existing item queued"
-          },
-          "default": {
-            "description": "Request rejected; inspect stable code",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Problem"
-                }
-              }
-            }
-          }
-        }
-      }
     }
   },
   "components": {
@@ -761,7 +512,7 @@
             "pattern": "^[0-9a-f]{64}$"
           },
           "source": {
-            "enum": ["MOCK", "PULSE"]
+            "const": "PULSE"
           }
         }
       },
@@ -777,7 +528,7 @@
             "const": true
           },
           "version": {
-            "const": "mock-biometric-v1"
+            "type": "string"
           },
           "documentHash": {
             "type": "string",
@@ -811,7 +562,7 @@
             "format": "date-time"
           },
           "source": {
-            "enum": ["MOCK", "PULSE"]
+            "const": "PULSE"
           }
         }
       },
@@ -858,7 +609,7 @@
             ]
           },
           "source": {
-            "enum": ["MOCK", "PULSE"]
+            "const": "PULSE"
           }
         }
       },
@@ -908,7 +659,7 @@
             ]
           },
           "source": {
-            "enum": ["MOCK", "PULSE"]
+            "const": "PULSE"
           }
         }
       },
@@ -932,113 +683,6 @@
               "type": "string",
               "contentEncoding": "base64",
               "maxLength": 1398104
-            }
-          }
-        }
-      },
-      "Verification": {
-        "type": "object",
-        "required": [
-          "id",
-          "state",
-          "expiresAt",
-          "remainingAttempts",
-          "source"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "state": {
-            "enum": [
-              "WAITING_CAPTURE",
-              "VERIFIED",
-              "REJECTED",
-              "EXPIRED",
-              "CANCELLED",
-              "CONSUMED",
-              "DISPATCH_PENDING",
-              "DISPATCH_AUTHORIZED"
-            ]
-          },
-          "expiresAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "remainingAttempts": {
-            "type": "integer",
-            "minimum": 0,
-            "maximum": 5
-          },
-          "challenge": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Returned only to internal Attendance during challenge creation"
-          },
-          "code": {
-            "type": [
-              "string",
-              "null"
-            ]
-          },
-          "source": {
-            "const": "MOCK"
-          },
-          "grantRef": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Opaque reference; only internal Attendance can consume it"
-          },
-          "grantExpiresAt": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "format": "date-time"
-          }
-        }
-      },
-      "BatchSummary": {
-        "type": "object",
-        "required": [
-          "id",
-          "requested",
-          "states"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "format": "uuid"
-          },
-          "requested": {
-            "type": "integer",
-            "minimum": 1,
-            "maximum": 500
-          },
-          "states": {
-            "type": "object",
-            "propertyNames": {
-              "enum": [
-                "WAITING_EVENT",
-                "QUEUED",
-                "RUNNING",
-                "RETRY_WAIT",
-                "NEEDS_REENROLLMENT",
-                "FAILED",
-                "COMPLETED",
-                "ADOPTED",
-                "EXPIRED",
-                "CANCELLED"
-              ]
-            },
-            "additionalProperties": {
-              "type": "integer",
-              "minimum": 0
             }
           }
         }

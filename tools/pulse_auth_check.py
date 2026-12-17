@@ -16,9 +16,8 @@ import threading
 import time
 from urllib.parse import parse_qs
 
-from mock_auth_check import (FixtureBrowser, LOGIN, MFA, SESSION, CONSENT, LOGOUT, ME,
+from pulse_test_support import (ROOT, classpath, FixtureBrowser, LOGIN, MFA, SESSION, CONSENT, LOGOUT, ME,
                              SESSION_COOKIE, BINDING_COOKIE, ensure, ports, stop_all, verify_sql)
-from mock_e2e import ROOT, classpath
 
 
 class PulseFixture:
@@ -155,7 +154,7 @@ def run(args):
             env.update({
                 'SERVER_ADDRESS': '127.0.0.1', 'GRPC_SERVER_ADDRESS': '127.0.0.1',
                 'ATTENDANCE_READ_ONLY': 'true',
-                'MIREA_INTEGRATION_MODE': 'mock', 'MIREA_AUTH_MODE': 'pulse',
+                'MIREA_AUTH_MODE': 'pulse',
                 'UNIBIO_IDENTITY_INTERNAL_ENABLED': 'true' if args.with_attendance or args.with_biometric else 'false',
                 'IDENTITY_GRPC_HOST': '127.0.0.1', 'IDENTITY_GRPC_PORT': str(identity_rpc),
                 'IDENTITY_RESOLUTION_SIGNING_KEY': base64.b64encode(os.urandom(32)).decode(),

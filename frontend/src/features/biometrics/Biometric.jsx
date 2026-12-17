@@ -2,12 +2,12 @@ import { useCallback, useState } from 'react';
 import { api, isId, operationKey } from '../../services/api.js';
 import { eventTime, past } from '../../services/dates.js';
 import { useLoad, useMutation } from '../../services/requestHooks.js';
-import { Camera, FixtureCapture } from '../camera/Camera.jsx';
+import { Camera } from '../camera/Camera.jsx';
 import { ConsentPanel } from './ConsentPanel.jsx';
 import { profileState } from './profileState.js';
 import { ActionButton, Empty, ErrorNotice, Icon, Notice, PageTitle, Panel, Pill, Skeleton } from '../../components/index.js';
 
-export function Biometric({ profile, refresh, fixture, go, restore }) {
+export function Biometric({ profile, refresh, go, restore }) {
   const [flow, setFlow] = useState(null);
   const restoreKind = restore?.kind;
   const restoreId = restore?.id;
@@ -17,7 +17,6 @@ export function Biometric({ profile, refresh, fixture, go, restore }) {
   const [error, setError] = useState(null);
   const mutation = useMutation();
   const data = profile.data;
-  const Capture = data?.source === 'PULSE' ? Camera : FixtureCapture;
   const [label, tone] = profileState(data);
   const enrolled = data?.state === 'ACTIVE' && data?.consentState === 'VALID';
 
@@ -67,11 +66,11 @@ export function Biometric({ profile, refresh, fixture, go, restore }) {
     {profile.loading && !data ? <Panel><Skeleton /></Panel> : profile.error ? <Panel>
       <ErrorNotice error={profile.error} /><ActionButton className="secondary" onClick={refresh}>Обновить состояние</ActionButton>
     </Panel> : <div className="split profile-grid">
-      <Panel title="Состояние профиля" icon="profile" intro={data?.source === 'MOCK' ? 'Синтетическая проверка' : 'Аккаунт МИРЭА'}>
+      <Panel title="Состояние профиля" icon="profile" intro="Аккаунт МИРЭА">
         <Pill kind={tone}>{label}</Pill>
         <div className="feature-rows"><div><Icon name="shield" /><span><b>Эталон создаёт сервер</b><small>Для регистрации используется фото из университетской системы.</small></span></div>
           <div><Icon name="lock" /><span><b>Обновление с подтверждением</b><small>Текущий эталон остаётся действующим до подтверждения замены.</small></span></div></div>
-        {!flow && !restore && data?.consentState === 'VALID' && ['MOCK', 'PULSE'].includes(data?.source) && <ActionButton icon={enrolled ? 'refresh' : 'plus'}
+        {!flow && !restore && data?.consentState === 'VALID' && data?.source === 'PULSE' && <ActionButton icon={enrolled ? 'refresh' : 'plus'}
           disabled={mutation.busy} onClick={() => begin(request?.kind || (enrolled ? 'renewals' : 'enrollments'))}>
           {mutation.busy ? 'Подготавливаем…' : request ? 'Продолжить тот же запрос' : enrolled ? 'Обновить профиль' : 'Начать регистрацию'}</ActionButton>}
         {!flow && data?.consentState !== 'VALID' && <Notice>Для регистрации сначала оформите согласие.</Notice>}
@@ -94,9 +93,9 @@ export function Biometric({ profile, refresh, fixture, go, restore }) {
     {flow && <Panel title={flow.kind === 'renewals' ? 'Обновление профиля' : 'Подтверждение регистрации'} icon="camera">
       {flow.value.state === 'ACTIVE' ? <Notice kind="positive" title="Профиль активен">Сервер подтвердил проверку.</Notice>
         : flow.value.state === 'PENDING_CONFIRMATION' && flow.value.challenge && !past(flow.value.expiresAt)
-          ? <Capture frames={fixture?.frames} onCapture={capture} busy={mutation.busy} expiresAt={flow.value.expiresAt}>
+          ? <><Camera onCapture={capture} busy={mutation.busy} expiresAt={flow.value.expiresAt} />
             <p className="muted">Срок до {eventTime(flow.value.expiresAt)} по Москве. Осталось попыток: {flow.value.remainingAttempts}.</p>
-          </Capture> : <Notice kind="warning">Подтверждение не удалось продолжить. Обновите состояние профиля.</Notice>}
+          </> : <Notice kind="warning">Подтверждение не удалось продолжить. Обновите состояние профиля.</Notice>}
       {error && <ErrorNotice error={error} />}
       <ActionButton className="quiet" onClick={() => { mutation.cancel(); setFlow(null); setError(null); refresh(); go('/profile', true); }}>Закрыть шаг</ActionButton>
     </Panel>}

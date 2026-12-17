@@ -27,7 +27,7 @@ function CodeInput({ value, onChange, busy, inputRef, invalid }) {
 
 const uncertain = ['TIMEOUT', 'INTEGRATION_UNAVAILABLE', 'NETWORK'];
 
-export function Login({ fixture, error: bootstrapError, refresh, loggedIn }) {
+export function Login({ error: bootstrapError, refresh, loggedIn }) {
   const consent = useLoad(api.accountConsent);
   const [acceptedHash, setAcceptedHash] = useState(null);
   const accepted = Boolean(consent.data?.hash) && acceptedHash === consent.data.hash;
@@ -39,8 +39,7 @@ export function Login({ fixture, error: bootstrapError, refresh, loggedIn }) {
   const [digits, setDigits] = useState('');
   const codeInput = useRef(null);
   const mutation = useMutation();
-  const mock = consent.data?.source === 'MOCK' && Boolean(fixture);
-  const available = mock || consent.data?.source === 'PULSE';
+  const available = consent.data?.source === 'PULSE';
 
   function submit(action) {
     setError(null);
@@ -79,7 +78,7 @@ export function Login({ fixture, error: bootstrapError, refresh, loggedIn }) {
     event.preventDefault();
     if (mutation.busy || !accepted) return;
     const form = event.currentTarget;
-    const credentials = mock ? fixture.credentials : {
+    const credentials = {
       login: form.elements.login.value.trim(), password: form.elements.password.value,
     };
     setPasswordVisible(false);
@@ -116,18 +115,15 @@ export function Login({ fixture, error: bootstrapError, refresh, loggedIn }) {
           : step ? 'Подтверждение входа' : 'Вход в UniBio'}</h1>
         <p className="lead">{step?.status === 'REQUIRED_ACTION' ? 'Выполните дополнительное действие на сайте МИРЭА, затем начните вход заново.'
           : step ? 'Введите шестизначный код МИРЭА.' : 'Используйте ваш университетский аккаунт.'}</p>
-        {mock && <Notice>Демонстрационный режим с тестовым аккаунтом.</Notice>}
         <ErrorNotice error={bootstrapError || consent.error || (!invalidCode && error)} />
         {bootstrapError && <ActionButton className="secondary" onClick={refresh}>Проверить подключение</ActionButton>}
         {step?.status === 'REQUIRED_ACTION' ? <ActionButton onClick={() => setStep(null)}>Вернуться ко входу</ActionButton> : step
-          ? <form className="stack" aria-busy={mutation.busy} onSubmit={event => { event.preventDefault(); if (mock) confirm(fixture.mfa); }}>
-            {!mock && <CodeInput value={digits} onChange={changeCode} busy={mutation.busy} inputRef={codeInput} invalid={invalidCode} />}
+          ? <form className="stack" aria-busy={mutation.busy} onSubmit={event => event.preventDefault()}>
+            <CodeInput value={digits} onChange={changeCode} busy={mutation.busy} inputRef={codeInput} invalid={invalidCode} />
             {invalidCode && <div id="code-error"><ErrorNotice error={error} /></div>}
             {step.expiresAt && <p className="muted">Код можно подтвердить до {eventTime(step.expiresAt)} по Москве.</p>}
             {past(step.expiresAt) && <Notice kind="warning">Время истекло. Начните вход заново.</Notice>}
-            {(mock || mutation.busy) && <ActionButton type="submit" disabled={mutation.busy || past(step.expiresAt)}>
-              {mutation.busy ? 'Проверяем…' : 'Подтвердить тестовый вход'}
-            </ActionButton>}
+            {mutation.busy && <ActionButton type="submit" disabled>Проверяем…</ActionButton>}
             {resume && <ActionButton className="secondary" disabled={mutation.busy} onClick={() =>
               submit(signal => api.resume(step.challengeReference, signal))}>Проверить завершение входа</ActionButton>}
             <ActionButton className="quiet" onClick={() => { mutation.cancel(); setDigits(''); setStep(null); setResume(false); setError(null); }}>Вернуться ко входу</ActionButton>
@@ -137,13 +133,13 @@ export function Login({ fixture, error: bootstrapError, refresh, loggedIn }) {
             {consent.error && <ActionButton className="secondary" onClick={consent.refresh}>Обновить документ</ActionButton>}
             {consent.data && !available && <Notice kind="warning">Вход временно недоступен. Обратитесь к администратору сервиса.</Notice>}
             {available && <>
-              {!mock && <><label className="auth-field">Университетская почта<input name="login" readOnly={mutation.busy} type="email" autoComplete="username" maxLength={200} placeholder="name@edu.mirea.ru" required /></label>
+              <label className="auth-field">Университетская почта<input name="login" readOnly={mutation.busy} type="email" autoComplete="username" maxLength={200} placeholder="name@edu.mirea.ru" required /></label>
                 <label className="auth-field">Пароль<span className="password-field"><input name="password" readOnly={mutation.busy} type={passwordVisible ? 'text' : 'password'} autoComplete="current-password" maxLength={1024} required />
                   <button type="button" disabled={mutation.busy} className="password-toggle" aria-label={passwordVisible ? 'Скрыть пароль' : 'Показать пароль'} aria-pressed={passwordVisible}
-                    onClick={() => setPasswordVisible(value => !value)}>{passwordVisible ? 'Скрыть' : 'Показать'}</button></span></label></>}
+                    onClick={() => setPasswordVisible(value => !value)}>{passwordVisible ? 'Скрыть' : 'Показать'}</button></span></label>
               <ConsentCheck disabled={mutation.busy} document={consent.data} accepted={accepted} onChange={setAccepted} />
               <ActionButton type="submit" disabled={mutation.busy || !accepted || Boolean(bootstrapError)}>
-                {mutation.busy ? 'Выполняем вход…' : mock ? 'Войти в тестовый кабинет' : 'Войти через МИРЭА'}
+                {mutation.busy ? 'Выполняем вход…' : 'Войти через МИРЭА'}
               </ActionButton>
             </>}
           </form>}

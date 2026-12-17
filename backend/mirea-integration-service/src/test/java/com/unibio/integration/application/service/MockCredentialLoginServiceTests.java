@@ -28,6 +28,7 @@ import static org.assertj.core.api.Assertions.*;
 
 @Transactional(propagation = Propagation.NOT_SUPPORTED)
 @JdbcTest(properties = {
+        "unibio.integration.identity.mode=mock",
         "spring.datasource.url=jdbc:h2:mem:credential-login;MODE=PostgreSQL;DB_CLOSE_DELAY=-1;INIT=CREATE DOMAIN IF NOT EXISTS TIMESTAMPTZ AS TIMESTAMP WITH TIME ZONE",
         "spring.datasource.driver-class-name=org.h2.Driver",
         "spring.flyway.default-schema=PUBLIC"

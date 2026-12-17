@@ -1,4 +1,4 @@
-# Дополнение к docker-compose.yaml (можно использовать вместе с HTTPS overlay).
+# Дополнение к docker-compose.yaml.
 # Каждый сервис монтирует только свои ключи и открытый сертификат CA.
 services:
   biometric-service:

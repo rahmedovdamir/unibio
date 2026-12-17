@@ -14,7 +14,7 @@ from unibio_engine.pipeline import (
     Pipeline,
     PresentationDecision,
 )
-from unibio_engine.synthetic import DIMENSION, MODEL_VERSION, PAD_MODEL_VERSION, SyntheticModel, fixture_png
+from synthetic import DIMENSION, MODEL_VERSION, PAD_MODEL_VERSION, SyntheticModel, fixture_png
 
 
 @pytest.fixture

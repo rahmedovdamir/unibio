@@ -461,7 +461,7 @@
             "const": "ACCOUNT_ACCESS"
           },
           "source": {
-            "enum": ["MOCK", "PULSE"]
+            "const": "PULSE"
           }
         }
       },
@@ -511,7 +511,7 @@
                 "format": "date-time"
               },
               "source": {
-                "enum": ["MOCK", "PULSE"]
+                "const": "PULSE"
               }
             }
           }
@@ -565,7 +565,7 @@
             "type": "string"
           },
           "source": {
-            "enum": ["MOCK", "PULSE"]
+            "const": "PULSE"
           }
         }
       },

@@ -18,7 +18,7 @@ server:
     include-stacktrace: never
     include-exception: false
 attendance:
-  mode: mock
+  mode: local
   cleanup-enabled: true
   rpc:
     assertion-key: ${USER_ASSERTION_SIGNING_KEY:bG9jYWwtdXNlci1hc3NlcnRpb24ta2V5LTMyLWJ5dGVz}

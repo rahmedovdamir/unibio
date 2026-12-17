@@ -24,7 +24,7 @@ import static com.unibio.attendance.domain.AttendanceException.Code.*;
 public class AttemptTransactions {
     private final AttemptRepository repository;
     private final Clock clock;
-    @org.springframework.beans.factory.annotation.Value("${ATTENDANCE_READ_ONLY:false}")
+    @org.springframework.beans.factory.annotation.Value("${ATTENDANCE_READ_ONLY:true}")
     private boolean readOnly;
 
     public Optional<Attempt> replay(Actor actor, String key, String qr) {

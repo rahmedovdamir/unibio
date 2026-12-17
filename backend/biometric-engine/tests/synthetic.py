@@ -3,14 +3,14 @@
 import hashlib
 import io
 import json
-from importlib.resources import files
+from pathlib import Path
 
 import numpy as np
 from PIL import Image
 
 from unibio_engine.model import Extraction, PresentationDecision
 
-MANIFEST = json.loads(files("unibio_engine").joinpath("model.json").read_text())
+MANIFEST = json.loads(Path(__file__).with_name("model.json").read_text())
 MODEL_VERSION = MANIFEST["model_version"]
 PAD_MODEL_VERSION = MANIFEST["pad_model_version"]
 DIMENSION = MANIFEST["embedding_dimension"]

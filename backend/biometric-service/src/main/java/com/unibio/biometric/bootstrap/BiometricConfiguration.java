@@ -21,8 +21,8 @@ class BiometricConfiguration {
         };
     }
 
-    @Bean Clock clock(@Value("${biometric.mode:mock}") String mode) {
-        if (!"mock".equals(mode)) throw new IllegalStateException("Only synthetic biometric consent is implemented");
+    @Bean Clock clock(@Value("${biometric.mode:local}") String mode) {
+        if (!"local".equals(mode)) throw new IllegalStateException("Unsupported biometric mode");
         return Clock.systemUTC();
     }
 }

@@ -22,7 +22,7 @@ import static com.unibio.attendance.domain.AttendanceException.Code.DEPENDENCY_U
 class UniversityScheduleGrpcAdapter implements UniversitySchedulePort {
     private final UniversityScheduleServiceGrpc.UniversityScheduleServiceBlockingStub stub;
 
-    @org.springframework.beans.factory.annotation.Value("${MIREA_AUTH_MODE:mock}")
+    @org.springframework.beans.factory.annotation.Value("${MIREA_AUTH_MODE:pulse}")
     private String mode = "mock";
 
     @Override

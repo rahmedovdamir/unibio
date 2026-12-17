@@ -35,22 +35,22 @@ class Settings:
     pad_provider: str = "none"
     model_dir: Path = Path("models")
     issuer: str = "unibio-internal"
-    audience: str = "biometric-engine-mock"
+    audience: str = "biometric-engine"
     subject: str = "biometric-service"
     mtls: MtlsMaterial | None = None
 
     def __post_init__(self) -> None:
         if self.pad_provider not in {"none", "minifasnet"}:
             raise ValueError("Unknown PAD provider")
-        if self.provider not in {"opencv", "synthetic"}:
+        if self.provider != "opencv":
             raise ValueError("Unknown Engine provider")
         if len(self.signing_key) < 32 or not 1 <= self.workers <= 16:
             raise ValueError("A key of at least 32 bytes and 1..16 workers are required")
 
     @classmethod
     def from_env(cls) -> "Settings":
-        if os.getenv("ENGINE_MODE", "mock") != "mock":
-            raise ValueError("Only the isolated mock engine is implemented")
+        if os.getenv("ENGINE_MODE", "local") != "local":
+            raise ValueError("Only local CPU inference is supported")
         try:
             key = base64.b64decode(os.environ["ENGINE_SERVICE_IDENTITY_SIGNING_KEY"], validate=True)
         except (KeyError, ValueError, binascii.Error):

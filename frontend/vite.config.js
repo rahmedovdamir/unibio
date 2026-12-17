@@ -4,15 +4,14 @@ import { defineConfig } from 'vite';
 import react from '@vitejs/plugin-react';
 import { Agent } from 'node:https';
 
-const key = 'virtual:unibio-mock';
 const upstream = fallback => ({
   target: process.env.UNIBIO_API_ORIGIN || fallback,
   ...(process.env.UNIBIO_IDENTITY_CA ? { agent: new Agent({ ca: readFileSync(process.env.UNIBIO_IDENTITY_CA) }) } : {}),
 });
 const routes = {
   '^/api/v1/(?:auth(?:/|$)|me(?:$|[?]))': upstream(process.env.UNIBIO_IDENTITY_ORIGIN || 'http://127.0.0.1:8081'),
-  '^/api/v1/(?:biometrics(?:/|$)|admin/enrollment-batches(?:/|$))': upstream('http://127.0.0.1:8083'),
-  '^/api/v1/(?:attendance(?:/|$)|schedule(?:$|[?]))': upstream('http://127.0.0.1:8084'),
+  '^/api/v1/biometrics(?:/|$)': upstream('http://127.0.0.1:8083'),
+  '^/api/v1/schedule(?:$|[?])': upstream('http://127.0.0.1:8084'),
 };
 
 function gateApi(server) {
@@ -24,9 +23,7 @@ function gateApi(server) {
   });
 }
 
-export default defineConfig(({ mode, command, isPreview }) => {
-  const mock = mode === 'mock';
-  const batch = mock && process.env.UNIBIO_FRONTEND_BATCH === 'true';
+export default defineConfig(({ command, isPreview }) => {
   const files = name => readFileSync(process.env.UNIBIO_TLS_DIR
     ? process.env.UNIBIO_TLS_DIR + '/' + name
     : fileURLToPath(new URL('../infrastructure/https/dev-certs/' + name, import.meta.url)));
@@ -41,14 +38,7 @@ export default defineConfig(({ mode, command, isPreview }) => {
   };
   return {
     plugins: [react(), {
-      name: 'unibio-explicit-local-mock',
-      resolveId(source) { if (source === key) return '\0' + key; },
-      load(source) {
-        if (source !== '\0' + key) return;
-        return mock
-          ? 'export const mockBuild = true, batchBuild = ' + batch + '; export { fixture } from "/src/features/auth/mockFixtures.js";'
-          : 'export const mockBuild = false, batchBuild = false, fixture = null;';
-      },
+      name: 'unibio-api-gate',
       configureServer: gateApi,
       configurePreviewServer: gateApi,
     }],

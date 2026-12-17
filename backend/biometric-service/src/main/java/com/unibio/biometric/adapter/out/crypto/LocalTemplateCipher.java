@@ -29,15 +29,15 @@ public class LocalTemplateCipher implements TemplateCipher {
     private final SecureRandom random = new SecureRandom();
 
     public LocalTemplateCipher(String encodedKey) {
-        this("mock", DEFAULT_VERSION, encodedKey, "");
+        this("local", DEFAULT_VERSION, encodedKey, "");
     }
 
     @Autowired
-    public LocalTemplateCipher(@Value("${biometric.mode:mock}") String mode,
+    public LocalTemplateCipher(@Value("${biometric.mode:local}") String mode,
                                @Value("${biometric.master-key-version:local-test-v1}") String activeVersion,
                                @Value("${biometric.master-key}") String encodedKey,
                                @Value("${biometric.previous-master-keys:}") String previous) {
-        if (!"mock".equals(mode)) throw new IllegalStateException("Local wrapping is only available in mock mode");
+        if (!"local".equals(mode)) throw new IllegalStateException("Local wrapping is only available in local mode");
         this.activeVersion = requireVersion(activeVersion);
         byte[] active = decode(encodedKey);
         if (!DEFAULT_VERSION.equals(activeVersion) && Arrays.equals(active, decode(DEVELOPMENT_KEY))) {

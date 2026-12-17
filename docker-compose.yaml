@@ -1,3 +1,5 @@
+name: unibio-pulse
+
 x-telemetry-environment: &telemetry-environment
   UNIBIO_TELEMETRY_ENABLED: ${UNIBIO_TELEMETRY_ENABLED:-false}
   UNIBIO_TRACE_SAMPLE: ${UNIBIO_TRACE_SAMPLE:-0.1}
@@ -10,11 +12,9 @@ services:
     environment:
       POSTGRES_DB: integration
       POSTGRES_USER: unibio
-      POSTGRES_PASSWORD: ${DB_PASSWORD:-postgres}
-      BIOMETRIC_DB_PASSWORD: ${BIOMETRIC_DB_PASSWORD:-biometric}
-      ATTENDANCE_DB_PASSWORD: ${ATTENDANCE_DB_PASSWORD:-attendance}
-    ports:
-      - "5432:5432"
+      POSTGRES_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      BIOMETRIC_DB_PASSWORD: ${BIOMETRIC_DB_PASSWORD:?Set BIOMETRIC_DB_PASSWORD}
+      ATTENDANCE_DB_PASSWORD: ${ATTENDANCE_DB_PASSWORD:?Set ATTENDANCE_DB_PASSWORD}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U unibio -d integration"]
       interval: 5s
@@ -27,9 +27,9 @@ services:
   postgres-init:
     image: postgres:17-alpine
     environment:
-      PGPASSWORD: ${DB_PASSWORD:-postgres}
-      BIOMETRIC_DB_PASSWORD: ${BIOMETRIC_DB_PASSWORD:-biometric}
-      ATTENDANCE_DB_PASSWORD: ${ATTENDANCE_DB_PASSWORD:-attendance}
+      PGPASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      BIOMETRIC_DB_PASSWORD: ${BIOMETRIC_DB_PASSWORD:?Set BIOMETRIC_DB_PASSWORD}
+      ATTENDANCE_DB_PASSWORD: ${ATTENDANCE_DB_PASSWORD:?Set ATTENDANCE_DB_PASSWORD}
     volumes:
       - ./infrastructure/postgres/init:/init:ro
     command: ["psql", "-v", "ON_ERROR_STOP=1", "-h", "postgres", "-U", "unibio", "-d", "integration", "-f", "/init/01-create-identity-database.sql", "-f", "/init/02-create-biometric-database.sql", "-f", "/init/03-create-attendance-database.sql"]
@@ -45,25 +45,15 @@ services:
       <<: *telemetry-environment
       DB_URL: jdbc:postgresql://postgres:5432/integration
       DB_USERNAME: unibio
-      DB_PASSWORD: ${DB_PASSWORD:-postgres}
-      MIREA_INTEGRATION_MODE: ${MIREA_INTEGRATION_MODE:-mock}
-      MIREA_AUTH_MODE: ${MIREA_AUTH_MODE:-mock}
-      SESSION_ENCRYPTION_KEY: ${SESSION_ENCRYPTION_KEY:-MDEyMzQ1Njc4OWFiY2RlZjAxMjM0NTY3ODlhYmNkZWY=}
-      SERVICE_IDENTITY_SIGNING_KEY: ${SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtc2VydmljZS1pZGVudGl0eS1rZXktMzItYnl0ZXM=}
-      DISPATCH_ASSERTION_SIGNING_KEY: ${DISPATCH_ASSERTION_SIGNING_KEY:-bG9jYWwtZGlzcGF0Y2gtYXNzZXJ0aW9uLWtleS0zMi1ieXRlcw==}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
+      MIREA_AUTH_MODE: pulse
+      SESSION_ENCRYPTION_KEY: ${SESSION_ENCRYPTION_KEY:?Set SESSION_ENCRYPTION_KEY}
+      SERVICE_IDENTITY_SIGNING_KEY: ${SERVICE_IDENTITY_SIGNING_KEY:?Set SERVICE_IDENTITY_SIGNING_KEY}
+      DISPATCH_ASSERTION_SIGNING_KEY: ${DISPATCH_ASSERTION_SIGNING_KEY:?Set DISPATCH_ASSERTION_SIGNING_KEY}
       IDENTITY_SERVICE_IDENTITY: identity-service
       BIOMETRIC_GRPC_HOST: biometric-service
       BIOMETRIC_GRPC_PORT: 9094
-      DISPATCH_AUTHORIZER_SIGNING_KEY: ${DISPATCH_AUTHORIZER_SIGNING_KEY:-bG9jYWwtZGlzcGF0Y2gtYXV0aG9yaXplci1rZXktMzItYnl0ZXM=}
-      MIREA_MOCK_AUTHORIZATION_ENDPOINT: http://localhost:8082/mock/sso/authorize
-      MIREA_MOCK_ALLOWED_REDIRECT_URIS: http://localhost:8081/api/v1/auth/mirea/callback
-      MIREA_MOCK_MFA_REQUIRED: ${MIREA_MOCK_MFA_REQUIRED:-true}
-      MIREA_MOCK_ISSUER: ${MIREA_MOCK_ISSUER:-mock.identity.unibio.local}
-      MIREA_MOCK_EXTERNAL_SUBJECT: ${MIREA_MOCK_EXTERNAL_SUBJECT:-mock-student-001}
-      MIREA_MOCK_DISPLAY_NAME: ${MIREA_MOCK_DISPLAY_NAME:-Mock Student}
-    ports:
-      - "8082:8082"
-      - "9091:9091"
+      DISPATCH_AUTHORIZER_SIGNING_KEY: ${DISPATCH_AUTHORIZER_SIGNING_KEY:?Set DISPATCH_AUTHORIZER_SIGNING_KEY}
     depends_on:
       postgres:
         condition: service_healthy
@@ -74,21 +64,16 @@ services:
       dockerfile: identity-service/Dockerfile
     environment:
       <<: *telemetry-environment
-      MIREA_AUTH_MODE: ${MIREA_AUTH_MODE:-mock}
+      MIREA_AUTH_MODE: pulse
       DB_URL: jdbc:postgresql://postgres:5432/identity
       DB_USERNAME: unibio
-      DB_PASSWORD: ${DB_PASSWORD:-postgres}
+      DB_PASSWORD: ${DB_PASSWORD:?Set DB_PASSWORD}
       INTEGRATION_GRPC_HOST: mirea-integration-service
       INTEGRATION_GRPC_PORT: 9091
-      SERVICE_IDENTITY_SIGNING_KEY: ${SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtc2VydmljZS1pZGVudGl0eS1rZXktMzItYnl0ZXM=}
+      SERVICE_IDENTITY_SIGNING_KEY: ${SERVICE_IDENTITY_SIGNING_KEY:?Set SERVICE_IDENTITY_SIGNING_KEY}
       IDENTITY_SERVICE_IDENTITY: identity-service
-      IDENTITY_RESOLUTION_SIGNING_KEY: ${IDENTITY_RESOLUTION_SIGNING_KEY:-bG9jYWwtaWRlbnRpdHktcmVzb2x1dGlvbi1rZXktMzItYnl0ZXM=}
-      USER_ASSERTION_SIGNING_KEY: ${USER_ASSERTION_SIGNING_KEY:-bG9jYWwtdXNlci1hc3NlcnRpb24ta2V5LTMyLWJ5dGVz}
-      MIREA_LOGIN_REDIRECT_URI: http://localhost:8081/api/v1/auth/mirea/callback
-      MIREA_ALLOWED_AUTHORIZATION_ENDPOINTS: http://localhost:8082/mock/sso/authorize
-      LOGIN_FRONTEND_SUCCESS_URI: ${LOGIN_FRONTEND_SUCCESS_URI:-http://localhost:3000/login?status=success}
-    ports:
-      - "8081:8081"
+      IDENTITY_RESOLUTION_SIGNING_KEY: ${IDENTITY_RESOLUTION_SIGNING_KEY:?Set IDENTITY_RESOLUTION_SIGNING_KEY}
+      USER_ASSERTION_SIGNING_KEY: ${USER_ASSERTION_SIGNING_KEY:?Set USER_ASSERTION_SIGNING_KEY}
     expose: ["9093"]
     depends_on:
       postgres:
@@ -99,15 +84,14 @@ services:
         condition: service_started
 
   biometric-engine:
-    profiles: ["biometric"]
     build:
       context: ./backend
       dockerfile: biometric-engine/Dockerfile
     environment:
-      ENGINE_MODE: mock
-      ENGINE_PROVIDER: ${ENGINE_PROVIDER:-opencv}
-      ENGINE_WORKERS: ${ENGINE_WORKERS:-2}
-      ENGINE_SERVICE_IDENTITY_SIGNING_KEY: ${ENGINE_SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtZW5naW5lLXNlcnZpY2UtaWRlbnRpdHkta2V5LTMyLWJ5dGVz}
+      ENGINE_PROVIDER: opencv
+      ENGINE_PAD_PROVIDER: minifasnet
+      ENGINE_WORKERS: 1
+      ENGINE_SERVICE_IDENTITY_SIGNING_KEY: ${ENGINE_SERVICE_IDENTITY_SIGNING_KEY:?Set ENGINE_SERVICE_IDENTITY_SIGNING_KEY}
     volumes:
       - ./backend/biometric-engine/models:/app/models:ro
     networks: [biometric]
@@ -122,34 +106,31 @@ services:
     cpus: 1.0
 
   biometric-service:
-    profiles: ["biometric"]
     build:
       context: ./backend
       dockerfile: biometric-service/Dockerfile
     environment:
       <<: *telemetry-environment
-      MIREA_AUTH_MODE: ${MIREA_AUTH_MODE:-mock}
+      MIREA_AUTH_MODE: pulse
+      BIOMETRIC_PULSE_LOCAL_TEST_ENABLED: "true"
       DB_URL: jdbc:postgresql://postgres:5432/biometric
       DB_USERNAME: biometric
-      DB_PASSWORD: ${BIOMETRIC_DB_PASSWORD:-biometric}
+      DB_PASSWORD: ${BIOMETRIC_DB_PASSWORD:?Set BIOMETRIC_DB_PASSWORD}
       IDENTITY_GRPC_HOST: identity-service
       INTEGRATION_GRPC_HOST: mirea-integration-service
       ENGINE_GRPC_HOST: biometric-engine
       BIOMETRIC_GRPC_BIND_ADDRESS: 0.0.0.0
-      IDENTITY_RESOLUTION_SIGNING_KEY: ${IDENTITY_RESOLUTION_SIGNING_KEY:-bG9jYWwtaWRlbnRpdHktcmVzb2x1dGlvbi1rZXktMzItYnl0ZXM=}
-      USER_ASSERTION_SIGNING_KEY: ${USER_ASSERTION_SIGNING_KEY:-bG9jYWwtdXNlci1hc3NlcnRpb24ta2V5LTMyLWJ5dGVz}
-      SERVICE_IDENTITY_SIGNING_KEY: ${SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtc2VydmljZS1pZGVudGl0eS1rZXktMzItYnl0ZXM=}
-      ENGINE_SERVICE_IDENTITY_SIGNING_KEY: ${ENGINE_SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtZW5naW5lLXNlcnZpY2UtaWRlbnRpdHkta2V5LTMyLWJ5dGVz}
-      BIOMETRIC_MASTER_KEY: ${BIOMETRIC_MASTER_KEY:-VLcJBt2WV1ghlD2/DLEb76SJ76Uy9CLkXfTMxUWKWR0=}
-      BIOMETRIC_OPERATOR_REDRIVE_ENABLED: ${BIOMETRIC_OPERATOR_REDRIVE_ENABLED:-false}
-      BIOMETRIC_BATCH_ENABLED: ${BIOMETRIC_BATCH_ENABLED:-false}
+      IDENTITY_RESOLUTION_SIGNING_KEY: ${IDENTITY_RESOLUTION_SIGNING_KEY:?Set IDENTITY_RESOLUTION_SIGNING_KEY}
+      USER_ASSERTION_SIGNING_KEY: ${USER_ASSERTION_SIGNING_KEY:?Set USER_ASSERTION_SIGNING_KEY}
+      SERVICE_IDENTITY_SIGNING_KEY: ${SERVICE_IDENTITY_SIGNING_KEY:?Set SERVICE_IDENTITY_SIGNING_KEY}
+      ENGINE_SERVICE_IDENTITY_SIGNING_KEY: ${ENGINE_SERVICE_IDENTITY_SIGNING_KEY:?Set ENGINE_SERVICE_IDENTITY_SIGNING_KEY}
+      BIOMETRIC_MASTER_KEY: ${BIOMETRIC_MASTER_KEY:?Set BIOMETRIC_MASTER_KEY}
       BIOMETRIC_MASTER_KEY_VERSION: ${BIOMETRIC_MASTER_KEY_VERSION:-local-test-v1}
       BIOMETRIC_PREVIOUS_MASTER_KEYS: ${BIOMETRIC_PREVIOUS_MASTER_KEYS:-}
-      DISPATCH_AUTHORIZER_SIGNING_KEY: ${DISPATCH_AUTHORIZER_SIGNING_KEY:-bG9jYWwtZGlzcGF0Y2gtYXV0aG9yaXplci1rZXktMzItYnl0ZXM=}
-      BIOMETRIC_CHALLENGE_KEY: ${BIOMETRIC_CHALLENGE_KEY:-bG9jYWwtYmlvbWV0cmljLWNoYWxsZW5nZS1rZXktMzItYnl0ZXM=}
-      DISPATCH_ASSERTION_SIGNING_KEY: ${DISPATCH_ASSERTION_SIGNING_KEY:-bG9jYWwtZGlzcGF0Y2gtYXNzZXJ0aW9uLWtleS0zMi1ieXRlcw==}
-      BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY: ${BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtYmlvbWV0cmljLXNlcnZpY2UtaWRlbnRpdHkta2V5LTMyLWJ5dGVz}
-    ports: ["8083:8083"]
+      DISPATCH_AUTHORIZER_SIGNING_KEY: ${DISPATCH_AUTHORIZER_SIGNING_KEY:?Set DISPATCH_AUTHORIZER_SIGNING_KEY}
+      BIOMETRIC_CHALLENGE_KEY: ${BIOMETRIC_CHALLENGE_KEY:?Set BIOMETRIC_CHALLENGE_KEY}
+      DISPATCH_ASSERTION_SIGNING_KEY: ${DISPATCH_ASSERTION_SIGNING_KEY:?Set DISPATCH_ASSERTION_SIGNING_KEY}
+      BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY: ${BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY:?Set BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY}
     expose: ["9094"]
     networks: [default, biometric]
     read_only: true
@@ -166,24 +147,23 @@ services:
         condition: service_healthy
 
   attendance-service:
-    profiles: ["biometric"]
     build:
       context: ./backend
       dockerfile: attendance-service/Dockerfile
     environment:
       <<: *telemetry-environment
-      MIREA_AUTH_MODE: ${MIREA_AUTH_MODE:-mock}
+      MIREA_AUTH_MODE: pulse
+      ATTENDANCE_READ_ONLY: "true"
       DB_URL: jdbc:postgresql://postgres:5432/attendance
       DB_USERNAME: attendance
-      DB_PASSWORD: ${ATTENDANCE_DB_PASSWORD:-attendance}
+      DB_PASSWORD: ${ATTENDANCE_DB_PASSWORD:?Set ATTENDANCE_DB_PASSWORD}
       IDENTITY_GRPC_HOST: identity-service
       BIOMETRIC_GRPC_HOST: biometric-service
       INTEGRATION_GRPC_HOST: mirea-integration-service
-      IDENTITY_RESOLUTION_SIGNING_KEY: ${IDENTITY_RESOLUTION_SIGNING_KEY:-bG9jYWwtaWRlbnRpdHktcmVzb2x1dGlvbi1rZXktMzItYnl0ZXM=}
-      USER_ASSERTION_SIGNING_KEY: ${USER_ASSERTION_SIGNING_KEY:-bG9jYWwtdXNlci1hc3NlcnRpb24ta2V5LTMyLWJ5dGVz}
-      BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY: ${BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtYmlvbWV0cmljLXNlcnZpY2UtaWRlbnRpdHkta2V5LTMyLWJ5dGVz}
-      SERVICE_IDENTITY_SIGNING_KEY: ${SERVICE_IDENTITY_SIGNING_KEY:-bG9jYWwtc2VydmljZS1pZGVudGl0eS1rZXktMzItYnl0ZXM=}
-    ports: ["8084:8084"]
+      IDENTITY_RESOLUTION_SIGNING_KEY: ${IDENTITY_RESOLUTION_SIGNING_KEY:?Set IDENTITY_RESOLUTION_SIGNING_KEY}
+      USER_ASSERTION_SIGNING_KEY: ${USER_ASSERTION_SIGNING_KEY:?Set USER_ASSERTION_SIGNING_KEY}
+      BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY: ${BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY:?Set BIOMETRIC_SERVICE_IDENTITY_SIGNING_KEY}
+      SERVICE_IDENTITY_SIGNING_KEY: ${SERVICE_IDENTITY_SIGNING_KEY:?Set SERVICE_IDENTITY_SIGNING_KEY}
     read_only: true
     tmpfs: ["/tmp:size=32m"]
     security_opt: ["no-new-privileges:true"]
@@ -195,6 +175,27 @@ services:
       biometric-service:
         condition: service_started
       mirea-integration-service:
+        condition: service_started
+
+  frontend:
+    build: ./frontend
+    expose: ["80"]
+
+  https-proxy:
+    image: nginx:1.28-alpine
+    ports:
+      - "127.0.0.1:${UNIBIO_HTTPS_PORT:-18444}:8443"
+    volumes:
+      - ./infrastructure/https/default.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./infrastructure/https/dev-certs:/etc/nginx/tls:ro
+    depends_on:
+      frontend:
+        condition: service_started
+      identity-service:
+        condition: service_started
+      biometric-service:
+        condition: service_started
+      attendance-service:
         condition: service_started
 
 networks:

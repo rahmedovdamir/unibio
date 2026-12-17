@@ -37,13 +37,13 @@ unibio:
     login:
       redirect-uri: ${MIREA_LOGIN_REDIRECT_URI:http://localhost:8081/api/v1/auth/mirea/callback}
       frontend-success-uri: ${LOGIN_FRONTEND_SUCCESS_URI:http://localhost:3000/login?status=success}
-      allowed-authorization-endpoints: ${MIREA_ALLOWED_AUTHORIZATION_ENDPOINTS:http://localhost:8082/mock/sso/authorize}
+      allowed-authorization-endpoints: ${MIREA_ALLOWED_AUTHORIZATION_ENDPOINTS:https://sso.mirea.ru/realms/mirea/protocol/openid-connect/auth}
       attempt-ttl: ${LOGIN_ATTEMPT_TTL:5m}
     session:
       token-ttl: ${LOCAL_SESSION_TTL:12h}
   integration:
     client:
-      auth-mode: ${MIREA_AUTH_MODE:mock}
+      auth-mode: pulse
       credential-deadline: ${INTEGRATION_AUTH_DEADLINE:30s}
       host: ${INTEGRATION_GRPC_HOST:localhost}
       port: ${INTEGRATION_GRPC_PORT:9091}

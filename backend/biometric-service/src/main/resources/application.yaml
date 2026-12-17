@@ -35,14 +35,11 @@ server:
     include-exception: false
 
 biometric:
-  mode: ${BIOMETRIC_MODE:mock}
+  mode: local
   cleanup-enabled: true
   ledger-file: ${BIOMETRIC_LEDGER_FILE:}
   ledger-restore-required: ${BIOMETRIC_LEDGER_RESTORE_REQUIRED:false}
   ledger-sha256: ${BIOMETRIC_LEDGER_SHA256:}
-  operator-redrive-enabled: ${BIOMETRIC_OPERATOR_REDRIVE_ENABLED:false}
-  batch-enabled: ${BIOMETRIC_BATCH_ENABLED:false}
-  batch-worker-enabled: ${BIOMETRIC_BATCH_WORKER_ENABLED:${biometric.batch-enabled}}
   kafka-enabled: ${BIOMETRIC_KAFKA_ENABLED:false}
   master-key: ${BIOMETRIC_MASTER_KEY:VLcJBt2WV1ghlD2/DLEb76SJ76Uy9CLkXfTMxUWKWR0=}
   master-key-version: ${BIOMETRIC_MASTER_KEY_VERSION:local-test-v1}
@@ -77,7 +74,7 @@ biometric:
       ca: ${BIOMETRIC_ENGINE_MTLS_CA:}
       certificate: ${BIOMETRIC_ENGINE_MTLS_CERT:}
       private-key: ${BIOMETRIC_ENGINE_MTLS_KEY:}
-      audience: biometric-engine-mock
+      audience: biometric-engine
       signing-key: ${ENGINE_SERVICE_IDENTITY_SIGNING_KEY:bG9jYWwtZW5naW5lLXNlcnZpY2UtaWRlbnRpdHkta2V5LTMyLWJ5dGVz}
 
 management:

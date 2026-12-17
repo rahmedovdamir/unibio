@@ -33,7 +33,7 @@ public class ConsentDocument {
             Подтверждение оформляется галочкой и серверной записью версии текста и времени.
             """;
     private final ChallengeTokens tokens;
-    @org.springframework.beans.factory.annotation.Value("${MIREA_AUTH_MODE:mock}")
+    @org.springframework.beans.factory.annotation.Value("${MIREA_AUTH_MODE:pulse}")
     private String mode = "mock";
     @org.springframework.beans.factory.annotation.Value("${BIOMETRIC_CONSENT_FILE:}")
     private String file = "";

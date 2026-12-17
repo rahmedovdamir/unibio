@@ -34,7 +34,7 @@ def main() -> None:
         info = rpc.BiometricEngineStub(channel).GetModelInfo(
             pb.GetModelInfoRequest(), timeout=2, metadata=[("authorization", f"Bearer {token}")]
         )
-        if not info.ready or info.source not in {pb.ENGINE_SOURCE_MOCK, pb.ENGINE_SOURCE_LOCAL_TEST}:
+        if not info.ready or info.source != pb.ENGINE_SOURCE_LOCAL_TEST:
             raise SystemExit(1)
 
 

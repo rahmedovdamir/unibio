@@ -11,15 +11,10 @@ from unibio_engine.opencv_model import OpenCvModel
 from unibio_engine.pipeline import MAX_REQUEST_BYTES, Pipeline
 from unibio_engine.security import ServiceIdentityInterceptor
 from unibio_engine.service import EngineService
-from unibio_engine.synthetic import SyntheticModel
 
 
 def create_server(settings: Settings) -> grpc.Server:
-    model = (
-        OpenCvModel(settings.model_dir, pad_enabled=settings.pad_provider == "minifasnet")
-        if settings.provider == "opencv"
-        else SyntheticModel()
-    )
+    model = OpenCvModel(settings.model_dir, pad_enabled=settings.pad_provider == "minifasnet")
     pipeline = Pipeline(model)
     server = grpc.server(
         ThreadPoolExecutor(max_workers=settings.workers, thread_name_prefix="engine"),

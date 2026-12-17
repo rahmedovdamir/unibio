@@ -27,7 +27,7 @@ class LocalRevocationLedgerTests {
         Files.setPosixFilePermissions(path, PosixFilePermissions.fromString("rw-------"));
         UUID profile = UUID.randomUUID(), subject = UUID.randomUUID();
         BiometricRevocationLedger.Entry durable;
-        var writer = new LocalRevocationLedger(json, "mock", path.toString(), false, "");
+        var writer = new LocalRevocationLedger(json, "local", path.toString(), false, "");
         try {
             assertThatThrownBy(() -> writer.append(profile, subject, null, BiometricRevocationLedger.Kind.DELETE, Instant.now()))
                     .isInstanceOf(IllegalStateException.class);
@@ -35,7 +35,7 @@ class LocalRevocationLedgerTests {
             durable = writer.append(profile, subject, null, BiometricRevocationLedger.Kind.DELETE, Instant.now()).orElseThrow();
         } finally { writer.close(); }
         var checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path)));
-        var reopened = new LocalRevocationLedger(json, "mock", path.toString(), true, checksum);
+        var reopened = new LocalRevocationLedger(json, "local", path.toString(), true, checksum);
         try {
             assertThat(reopened.entries(profile)).containsExactly(durable);
             assertThatThrownBy(reopened::requireReady).hasMessage("DEPENDENCY_UNAVAILABLE");
@@ -45,24 +45,24 @@ class LocalRevocationLedgerTests {
     @Test void restoreFailsClosedIfTapeIsMissingStaleOrDamaged() throws Exception {
         var json = new ObjectMapper();
         var path = temp.resolve("ledger.ndjson");
-        assertThatThrownBy(() -> new LocalRevocationLedger(json, "mock", "", true, ""))
+        assertThatThrownBy(() -> new LocalRevocationLedger(json, "local", "", true, ""))
                 .isInstanceOf(IllegalStateException.class);
-        assertThatThrownBy(() -> new LocalRevocationLedger(json, "mock", path.toString(), true, "a".repeat(64)))
+        assertThatThrownBy(() -> new LocalRevocationLedger(json, "local", path.toString(), true, "a".repeat(64)))
                 .isInstanceOf(IllegalStateException.class);
         Files.writeString(path, "UNIBIO-MOCK-LEDGER-1\n");
         Files.setPosixFilePermissions(path, PosixFilePermissions.fromString("rw-------"));
-        assertThatThrownBy(() -> new LocalRevocationLedger(json, "mock", path.toString(), true, "a".repeat(64)))
+        assertThatThrownBy(() -> new LocalRevocationLedger(json, "local", path.toString(), true, "a".repeat(64)))
                 .isInstanceOf(IllegalStateException.class);
         var checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(path)));
-        var valid = new LocalRevocationLedger(json, "mock", path.toString(), true, checksum);
+        var valid = new LocalRevocationLedger(json, "local", path.toString(), true, checksum);
         try {
             assertThat(valid.enabled()).isTrue();
             assertThatThrownBy(valid::requireReady).hasMessage("DEPENDENCY_UNAVAILABLE");
-            assertThatThrownBy(() -> new LocalRevocationLedger(json, "mock", path.toString(), false, ""))
+            assertThatThrownBy(() -> new LocalRevocationLedger(json, "local", path.toString(), false, ""))
                     .isInstanceOf(IllegalStateException.class);
         } finally { valid.close(); }
         Files.writeString(path, "UNIBIO-MOCK-LEDGER-1\ntruncated-write");
-        assertThatThrownBy(() -> new LocalRevocationLedger(json, "mock", path.toString(), false, ""))
+        assertThatThrownBy(() -> new LocalRevocationLedger(json, "local", path.toString(), false, ""))
                 .isInstanceOf(IllegalStateException.class);
     }
 }

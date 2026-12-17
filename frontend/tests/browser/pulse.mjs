@@ -29,7 +29,7 @@ await browser.preload(`() => {
 try {
   await browser.target(1440, 1000);
   await browser.visit(origin);
-  await browser.await('document.body.textContent.includes("Ваш аккаунт МИРЭА подключён")', 'PULSE cabinet');
+  await browser.await('document.body.textContent.includes("Личный кабинет")', 'PULSE cabinet');
   await browser.clickText('a[href="/profile"]', 'Биометрия');
   await browser.await('Boolean(document.querySelector(".document-link"))', 'real biometric consent');
   assert.equal(await browser.json('pulseUiRequests.some(([path])=>path.includes("biometrics/me"))'), true);
@@ -42,7 +42,7 @@ try {
     await browser.target(width, 900);
     await browser.await(`innerWidth === ${width} && document.documentElement.scrollWidth <= innerWidth`, 'responsive cabinet');
   }
-  await browser.clickText('button', 'Выйти');
+  await browser.click('button[aria-label="Выйти из кабинета"]');
   await browser.await('Boolean(document.querySelector("input[name=password]"))', 'login after logout');
   console.log('PASS: PULSE cabinet, navigation, biometric document and read-only schedule, responsive layout, logout');
 } finally { await browser.close(); }

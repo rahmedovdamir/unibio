@@ -1,3 +1,5 @@
+ATTENDANCE_READ_ONLY: false
+MIREA_AUTH_MODE: mock
 spring:
   datasource:
     url: jdbc:h2:mem:attendance;MODE=PostgreSQL;DATABASE_TO_LOWER=TRUE;DB_CLOSE_DELAY=-1

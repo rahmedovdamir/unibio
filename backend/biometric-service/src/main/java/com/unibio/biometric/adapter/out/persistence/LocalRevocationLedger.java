@@ -42,7 +42,7 @@ class LocalRevocationLedger implements BiometricRevocationLedger {
     private volatile boolean ready;
     private volatile boolean ioFailed;
 
-    LocalRevocationLedger(ObjectMapper json, @Value("${biometric.mode:mock}") String mode,
+    LocalRevocationLedger(ObjectMapper json, @Value("${biometric.mode:local}") String mode,
                           @Value("${biometric.ledger-file:}") String configured,
                           @Value("${biometric.ledger-restore-required:false}") boolean restore,
                           @Value("${biometric.ledger-sha256:}") String expected) {
@@ -53,7 +53,7 @@ class LocalRevocationLedger implements BiometricRevocationLedger {
             ready = true;
             return;
         }
-        if (!"mock".equals(mode) || (restore && expected.isBlank()) || (!expected.isBlank() && !expected.matches("[0-9a-f]{64}"))) {
+        if (!"local".equals(mode) || (restore && expected.isBlank()) || (!expected.isBlank() && !expected.matches("[0-9a-f]{64}"))) {
             throw new IllegalStateException("Invalid mock revocation ledger configuration");
         }
         FileChannel opened = null;

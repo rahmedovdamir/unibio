@@ -4,7 +4,7 @@ import { acceptQr } from './qr.js';
 
 const cameraMessages = {
   NotAllowedError: 'Не удалось получить разрешение камеры. Проверьте настройки браузера и попробуйте снова.',
-  NotFoundError: 'Камера не найдена. Подключите устройство или введите QR вручную.',
+  NotFoundError: 'Камера не найдена. Подключите устройство и попробуйте снова.',
   NotReadableError: 'Камера занята или недоступна. Закройте другие приложения и попробуйте снова.',
   OverconstrainedError: 'Эта камера недоступна. Выберите другую.',
 };
@@ -172,24 +172,6 @@ export function Camera({ scanner = false, onCode, onCapture, busy = false, expir
         if (status === 'ready') start(event.target.value);
       }}><option value="">По умолчанию</option>{devices.map((device, index) =>
         <option key={device.deviceId || index} value={device.deviceId}>{device.label || 'Камера ' + (index + 1)}</option>)}</select></label>}
-    </div>
-  </div>;
-}
-
-export function FixtureCapture({ onCapture, frames, busy, expiresAt, children }) {
-  const [preview, showPreview] = useState(false);
-  return <div className="stack fixture-capture">
-    <Notice title="Проверка с тестовыми кадрами">На сервер отправится синтетическая последовательность без лиц.
-      Предпросмотр камеры доступен отдельно; его кадры не записываются и не передаются.</Notice>
-    {children}
-    {preview && <Camera />}
-    <div className="row">
-      <ActionButton className="secondary" icon="camera" disabled={busy} onClick={() => showPreview(!preview)}>
-        {preview ? 'Закрыть предпросмотр' : 'Предпросмотр камеры'}</ActionButton>
-      <ActionButton icon="check" disabled={busy || (expiresAt && Date.parse(expiresAt) <= Date.now())} onClick={() => {
-        showPreview(false);
-        onCapture(frames);
-      }}>{busy ? 'Проверяем…' : 'Отправить тестовые кадры'}</ActionButton>
     </div>
   </div>;
 }

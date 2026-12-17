@@ -1,4 +1,4 @@
-# Наблюдаемость mock-стенда
+# Наблюдаемость UniBio
 
 Четыре Java-сервиса опционально экспортируют HTTP spans и бизнес-метрики по OTLP/HTTP.
 По умолчанию сеть для телеметрии выключена. Настройки: UNIBIO_TELEMETRY_ENABLED,
@@ -8,7 +8,7 @@ UNIBIO_TRACE_SAMPLE (доля 0..1), UNIBIO_OTLP_TRACES_URL и UNIBIO_OTLP_METRI
 Не направляйте чувствительные данные на внешние коллекторы.
 
 Назначение бизнес-измерений: подтверждения и неопределённые исходы Attendance,
-сверка UNKNOWN, успех renewal после commit, работа batch и доставка outbox. Метки
+сверка UNKNOWN, успех renewal после commit, доставка outbox. Метки
 исходов фиксированные, без QR, user ID, scores и секретов. Cookie, payload, фактический URL с параметрами пути и исходные SQL-ошибки
 не экспортируются в добавленных spans. HTTP-трассы используют шаблоны маршрутов. Экспорт логов выключен. Единственная
 связанная gRPC граница — Integration → Biometric `AuthorizeDispatch`. Клиентский
@@ -16,8 +16,6 @@ UNIBIO_TRACE_SAMPLE (доля 0..1), UNIBIO_OTLP_TRACES_URL и UNIBIO_OTLP_METRI
 только одиночный валидный W3C `traceparent` после service-auth на приёмнике.
 `tracestate`, baggage, тела, секреты и детали ошибок не записываются;
 невалидный, повторяющийся или отсутствующий заголовок не ломает RPC.
-Для проверки с локальным OTLP-приёмником:
-`python3 tools/mock_e2e.py --engine-mtls --verification-mtls --dispatch-trace`.
 Остальные gRPC-каналы, Kafka и Python Engine не охвачены propagation.
 Открывать Actuator на внешнем proxy не надо.
 

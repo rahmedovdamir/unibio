@@ -5,8 +5,8 @@ import { ActionButton, Empty, Icon, PageTitle, Panel, Skeleton, ErrorNotice } fr
 import { useLoad } from '../../services/requestHooks.js';
 
 const weekdays = ['Пн', 'Вт', 'Ср', 'Чт', 'Пт', 'Сб', 'Вс'];
-export function LessonList({ lessons, emptyText = 'На эту дату нет занятий в расписании.' }) {
-  if (!lessons.length) return <Empty title="Занятий нет" text={emptyText} />;
+function LessonList({ lessons }) {
+  if (!lessons.length) return <Empty title="Занятий нет" text="На эту дату нет занятий в расписании." />;
   return <ul className="lesson-list">{lessons.map(lesson => <li key={lesson.id}>
     <div className="lesson-time"><strong>{eventTime(lesson.startsAt)}</strong><small>{eventTime(lesson.endsAt) || '—'}</small></div>
     <div className="lesson-name"><strong>{lesson.title}</strong><small>{dayLabel(dayMoscow(lesson.startsAt), { day: 'numeric', month: 'long' })} · Москва</small></div>
@@ -21,7 +21,7 @@ export function Agenda() {
   const loader = useCallback(signal => api.schedule(start, end, signal), [start, end]);
   const week = useLoad(loader);
   const dates = Array.from({ length: 7 }, (_, index) => shiftDay(start, index));
-  const lessons = ['MOCK', 'PULSE'].includes(week.data?.source) ? (week.data.lessons || []) : [];
+  const lessons = week.data?.source === 'PULSE' ? (week.data.lessons || []) : [];
   return <>
     <PageTitle crumb="Студенческий кабинет" title="Расписание" description="Занятия на выбранный день. Время московское." />
     <div className="split agenda-grid">
@@ -39,24 +39,10 @@ export function Agenda() {
         <ActionButton className="secondary" icon="calendar" onClick={() => setSelected(today)}>Сегодня</ActionButton>
       </Panel>
       <Panel title={dayLabel(selected)} icon="clock" intro="Занятия">
-        {week.loading ? <Skeleton /> : week.error || (week.data && !['MOCK', 'PULSE'].includes(week.data.source))
+        {week.loading ? <Skeleton /> : week.error || (week.data && week.data.source !== 'PULSE')
           ? <><ErrorNotice error={week.error || 'DEPENDENCY_UNAVAILABLE'} /><ActionButton className="secondary" onClick={week.refresh}>Обновить</ActionButton></>
           : <LessonList lessons={lessons.filter(lesson => dayMoscow(lesson.startsAt) === selected)} />}
       </Panel>
     </div>
   </>;
-}
-
-export function Upcoming({ go }) {
-  const day = dayMoscow();
-  const loader = useCallback(signal => api.schedule(day, shiftDay(day, 6), signal), [day]);
-  const week = useLoad(loader);
-  const lessons = ['MOCK', 'PULSE'].includes(week.data?.source) ? (week.data.lessons || []).filter(lesson => Date.parse(lesson.endsAt) >= Date.now()).slice(0, 3) : [];
-  return <Panel title="Ближайшие занятия" icon="calendar" className="upcoming">
-    {week.loading ? <Skeleton rows={2} /> : week.error || (week.data && !['MOCK', 'PULSE'].includes(week.data.source))
-      ? <Empty icon="info" title="Расписание недоступно" text="Отметка и профиль от расписания не зависят."
-        action={<ActionButton className="secondary" onClick={week.refresh}>Обновить</ActionButton>} />
-      : <LessonList lessons={lessons} emptyText="На ближайшую неделю занятий нет." />}
-    <button type="button" className="text-button" onClick={() => go('/schedule')}>Всё расписание <Icon name="arrow" size={17} /></button>
-  </Panel>;
 }

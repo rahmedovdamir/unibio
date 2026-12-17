@@ -15,16 +15,21 @@ from com.unibio.engine.v1 import biometric_engine_pb2_grpc as rpc
 from unibio_engine.config import MtlsMaterial, Settings
 from unibio_engine.pipeline import MAX_REQUEST_BYTES, Pipeline
 from unibio_engine.server import bind_server, create_server
-from unibio_engine.synthetic import DIMENSION, MODEL_VERSION, PAD_MODEL_VERSION, fixture_png
+from synthetic import DIMENSION, MODEL_VERSION, PAD_MODEL_VERSION, SyntheticModel, fixture_png
 
 KEY = b"engine-test-signing-key-only-32-bytes"
+
+
+@pytest.fixture(autouse=True)
+def synthetic_model(monkeypatch):
+    monkeypatch.setattr("unibio_engine.server.OpenCvModel", lambda *args, **kwargs: SyntheticModel())
 
 
 def auth(**overrides):
     now = int(time.time())
     claims = {
         "iss": "unibio-internal",
-        "aud": "biometric-engine-mock",
+        "aud": "biometric-engine",
         "sub": "biometric-service",
         "iat": now,
         "exp": now + 60,
@@ -36,7 +41,7 @@ def auth(**overrides):
 
 @pytest.fixture
 def client():
-    server = create_server(Settings(signing_key=KEY, workers=2, provider="synthetic"))
+    server = create_server(Settings(signing_key=KEY, workers=2))
     port = server.add_insecure_port("127.0.0.1:0")
     server.start()
     with grpc.insecure_channel(f"127.0.0.1:{port}") as channel:
@@ -66,7 +71,7 @@ def test_mtls_requires_trusted_certificate_and_correct_peer_name(tmp_path):
     module["issue"](foreign)
     ca = (trusted / "ca.crt").read_bytes()
     material = MtlsMaterial(ca, (trusted / "engine.crt").read_bytes(), (trusted / "engine.key").read_bytes())
-    settings = Settings(signing_key=KEY, provider="synthetic", bind_address="127.0.0.1:0", mtls=material)
+    settings = Settings(signing_key=KEY, bind_address="127.0.0.1:0", mtls=material)
     server = create_server(settings)
     host = f"127.0.0.1:{bind_server(server, settings)}"
     server.start()
@@ -211,7 +216,7 @@ def test_overload_is_rejected_without_an_unbounded_queue(monkeypatch):
         return original(self, *args)
 
     monkeypatch.setattr(Pipeline, "extract", blocked)
-    server = create_server(Settings(signing_key=KEY, workers=1, provider="synthetic"))
+    server = create_server(Settings(signing_key=KEY, workers=1))
     port = server.add_insecure_port("127.0.0.1:0")
     server.start()
     try:

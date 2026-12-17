@@ -4,7 +4,7 @@ import { eventTime } from '../services/dates.js';
 
 const roles = { STUDENT: 'Студент', SUPPORT: 'Поддержка', ADMIN: 'Администратор', SECURITY_AUDITOR: 'Аудитор' };
 
-const baseNav = [
+const nav = [
   ['/', 'home', 'Главная'], ['/schedule', 'calendar', 'Расписание'],
   ['/scan', 'scan', 'Отметиться'], ['/profile', 'profile', 'Биометрия'], ['/data', 'shield', 'Данные'],
 ];
@@ -17,9 +17,7 @@ function Avatar({ name, photoUrl }) {
   return <span className="avatar" aria-hidden="true">{name.trim().split(/\s+/).slice(0, 2).map(part => part[0]).join('').toUpperCase()}</span>;
 }
 
-export function CabinetLayout({ name, admin, user, current, path, go, logout, children }) {
-  const nav = admin ? [...baseNav, ['/batch', 'layers', 'Пакеты']] : baseNav;
-  const pulse = user.source === 'PULSE';
+export function CabinetLayout({ name, user, current, path, go, logout, children }) {
   const account = path === '/account';
   function navLink([href, icon, title]) {
     const selected = current === href;
@@ -42,7 +40,7 @@ export function CabinetLayout({ name, admin, user, current, path, go, logout, ch
         <PageTitle title="Профиль" />
         <Panel className="account">
           <div className="row"><Avatar name={name} photoUrl={user.photoUrl} /><div><h2>{name}</h2>
-            <p className="muted">{pulse ? 'РТУ МИРЭА · Pulse' : 'Демонстрационный аккаунт'}</p></div></div>
+            <p className="muted">РТУ МИРЭА · Pulse</p></div></div>
           <dl className="counts">
             <div><dt>Роль</dt><dd>{user.roles?.map(role => roles[role] || role).join(', ')}</dd></div>
             {user.status && <div><dt>Статус</dt><dd>{user.status === 'ACTIVE' ? 'Активен' : 'Отключён'}</dd></div>}
@@ -53,7 +51,7 @@ export function CabinetLayout({ name, admin, user, current, path, go, logout, ch
             <ActionButton className="quiet" icon="logout" onClick={logout}>Выйти</ActionButton></div>
         </Panel>
       </> : children}
-      <footer className="site-note"><span>UniBio</span><span>{pulse ? 'РТУ МИРЭА' : 'Демонстрационный режим'}</span></footer>
+      <footer className="site-note"><span>UniBio</span><span>РТУ МИРЭА</span></footer>
     </main>
     <nav className="bottom-nav" aria-label="Навигация на телефоне">{nav.map(navLink)}</nav>
   </div>;

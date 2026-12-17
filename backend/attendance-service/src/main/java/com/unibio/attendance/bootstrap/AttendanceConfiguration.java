@@ -27,8 +27,8 @@ class AttendanceConfiguration {
         };
     }
 
-    @Bean Clock clock(@Value("${attendance.mode:mock}") String mode) {
-        if (!"mock".equals(mode)) throw new IllegalStateException("Only synthetic attendance is implemented");
+    @Bean Clock clock(@Value("${attendance.mode:local}") String mode) {
+        if (!"local".equals(mode)) throw new IllegalStateException("Unsupported attendance mode");
         return Clock.systemUTC();
     }
 }

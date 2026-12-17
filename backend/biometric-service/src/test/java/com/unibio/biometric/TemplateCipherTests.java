@@ -19,16 +19,16 @@ class TemplateCipherTests {
         float[] probe = {1, 0};
         var old = before.encrypt(subject, id, consent, "model", "MOCK", probe);
         var template = new Template(id, profile, consent, "model", "pad", 2, "MOCK", old, "ACTIVE", Instant.MAX);
-        var during = new LocalTemplateCipher("mock", "local-test-v2", nextKey, "local-test-v1:" + oldKey);
+        var during = new LocalTemplateCipher("local", "local-test-v2", nextKey, "local-test-v1:" + oldKey);
         assertThat(during.decrypt(subject, template)).containsExactly(probe);
         var fresh = during.encrypt(subject, id, consent, "model", "MOCK", probe);
         assertThat(fresh.keyVersion()).isEqualTo("local-test-v2");
         assertThatThrownBy(() -> before.decrypt(subject,
                 new Template(id, profile, consent, "model", "pad", 2, "MOCK", fresh, "ACTIVE", Instant.MAX)))
                 .hasMessage("Unknown template key version");
-        var retired = new LocalTemplateCipher("mock", "local-test-v2", nextKey, "");
+        var retired = new LocalTemplateCipher("local", "local-test-v2", nextKey, "");
         assertThatThrownBy(() -> retired.decrypt(subject, template)).hasMessage("Unknown template key version");
-        assertThatThrownBy(() -> new LocalTemplateCipher("mock", "local-test-v2", oldKey, "local-test-v1:" + oldKey))
+        assertThatThrownBy(() -> new LocalTemplateCipher("local", "local-test-v2", oldKey, "local-test-v1:" + oldKey))
                 .isInstanceOf(IllegalArgumentException.class);
         assertThatThrownBy(() -> new LocalTemplateCipher("production", "local-test-v1", oldKey, ""))
                 .isInstanceOf(IllegalStateException.class);

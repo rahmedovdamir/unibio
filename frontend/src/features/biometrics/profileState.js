@@ -1,4 +1,3 @@
-const MOCK = 'MOCK';
 export function profileState(profile) {
   if (!profile) return ['Подключение', 'neutral'];
   if (profile.consentState === 'OUTDATED') return ['Согласие нужно обновить', 'warning'];
@@ -9,7 +8,4 @@ export function profileState(profile) {
     DELETED: ['Удалён', 'neutral'],
   };
   return labels[profile.state] || ['Статус недоступен', 'warning'];
-}
-export function profileReady(profile) {
-  return profile?.source === MOCK && profile.state === 'ACTIVE' && profile.consentState === 'VALID';
 }

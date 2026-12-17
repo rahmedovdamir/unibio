@@ -1,6 +1,7 @@
 name: Backend checks
 on:
   push:
+    branches: [main]
   pull_request:
 
 permissions:
@@ -46,18 +47,15 @@ jobs:
       - name: Python Engine and protobuf generation
         working-directory: backend/biometric-engine
         run: |
-          uv sync --locked --group codegen
-          uv run --locked --group codegen python tools/generate_proto.py
-          git diff --exit-code -- src/com/unibio/engine/v1/
+          uv sync --locked --group codegen --no-install-project
+          uv run --no-sync python tools/generate_proto.py
+          uv sync --locked
           uv run --locked pytest -m "not models"
-      - name: OpenAPI, Compose and mock HTTP/gRPC end to end
+      - name: OpenAPI, local Pulse login and Compose
         run: |
           python3 tools/check_contracts.py
-          python3 tools/mock_auth_check.py --restart
-          docker compose --env-file .env.example --profile biometric config --quiet
-          docker compose --env-file .env.example -f docker-compose.yaml -f docker-compose.https.yaml --profile biometric config --quiet
-          python3 tools/mock_e2e.py
-          python3 tools/mock_e2e.py --engine-mtls --verification-mtls --dispatch-trace
+          python3 tools/pulse_auth_check.py
+          docker compose --env-file .env.example config --quiet
       - name: PostgreSQL biometric lifecycle and verification
         working-directory: backend/biometric-service
         run: |

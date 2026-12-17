@@ -10,7 +10,9 @@
 .account-link { margin-left: auto; padding: 5px 14px 5px 6px; border: 1px solid var(--rail); border-radius: 30px; color: var(--ink); }
 .avatar { display: grid; place-items: center; object-fit: cover; width: 34px; height: 34px; border-radius: 50%; color: #fff; background: #3156ae; font-size: 13px; font-weight: 650; }
 .account .avatar { width: 68px; height: 68px; font-size: 22px; }
-.account .counts div { padding: 16px 0; }
+.counts { display: grid; margin: 0; }
+.counts div { display: flex; justify-content: space-between; gap: 12px; padding: 16px 0; border-bottom: 1px solid var(--rail); }
+.counts dd { margin: 0; font-weight: 700; }
 .account dt { color: var(--muted); }
 .bottom-nav { display: none; }
 .content { max-width: 1168px; margin: auto; padding: 40px 24px; display: grid; grid-template-columns: minmax(0, 1fr);

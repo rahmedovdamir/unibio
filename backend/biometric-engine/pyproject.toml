@@ -1,7 +1,7 @@
 [project]
 name = "unibio-biometric-engine"
 version = "0.1.0"
-description = "Private, stateless biometric computation boundary for the UniBio mock environment"
+description = "Private, stateless biometric computation boundary for UniBio"
 requires-python = ">=3.12,<3.13"
 dependencies = [
     "grpcio==1.86.0",

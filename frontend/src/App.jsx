@@ -1,6 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { mockBuild, batchBuild, fixture } from 'virtual:unibio-mock';
-import { acceptsFixtureOrigin, api, onExpiry } from './services/api.js';
+import { api, onExpiry } from './services/api.js';
 import { past } from './services/dates.js';
 import { useRoute } from './services/useRoute.js';
 import { Brand, Skeleton } from './components/index.js';
@@ -9,7 +8,7 @@ import { Closed } from './pages/ClosedPage.jsx';
 import { CabinetRoutes } from './pages/CabinetRoutes.jsx';
 
 export function App() {
-  if (!window.isSecureContext || (mockBuild && !acceptsFixtureOrigin(mockBuild, window.location))) return <Closed />;
+  if (!window.isSecureContext) return <Closed />;
   return <LocalApp />;
 }
 
@@ -31,7 +30,7 @@ function LocalApp() {
     try {
       const result = await api.session(abort.signal);
       if (abort.signal.aborted) return;
-      if (!result.authenticated || !['MOCK', 'PULSE'].includes(result.source) || !Number.isFinite(Date.parse(result.expiresAt)) || past(result.expiresAt)) {
+      if (!result.authenticated || result.source !== 'PULSE' || !Number.isFinite(Date.parse(result.expiresAt)) || past(result.expiresAt)) {
         setSession({ loading: false, user: null, error: null });
         return;
       }
@@ -88,8 +87,8 @@ function LocalApp() {
   if (session.loading && !session.user) return <main className="boot"><Brand /><Skeleton /></main>;
   if (!session.user) return <>
     {expired && <div className="expiry-strip" role="status">Локальный сеанс закончился. Войдите снова.</div>}
-    <Login fixture={fixture} error={session.error} refresh={() => load(true)}
+    <Login error={session.error} refresh={() => load(true)}
       loggedIn={() => { announceExpiry(false); return load(); }} />
   </>;
-  return <CabinetRoutes fixture={fixture} batchBuild={batchBuild} user={session.user} path={path} go={go} logout={logout} error={session.error} />;
+  return <CabinetRoutes user={session.user} path={path} go={go} logout={logout} error={session.error} />;
 }

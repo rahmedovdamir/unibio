@@ -17,7 +17,7 @@ from unibio_engine.model import PresentationDecision
 from unibio_engine.opencv_model import MANIFEST, OpenCvModel, verify_model_files
 from unibio_engine.pipeline import Pipeline
 from unibio_engine.server import create_server
-from unibio_engine.synthetic import fixture_pixels, fixture_png
+from synthetic import fixture_pixels, fixture_png
 
 FACE = np.array([8, 8, 48, 48, 20, 24, 44, 24, 32, 32, 20, 45, 44, 45, 0.99], dtype=np.float32)
 

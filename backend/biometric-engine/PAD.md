@@ -30,7 +30,7 @@ p95 1.19 мс за 100 запусков. Это измерение на комп
 Для PULSE enrollment локальный запуск явно включает
 `BIOMETRIC_PULSE_LOCAL_TEST_ENABLED=true`. Шаблоны сохраняют источник LOCAL_TEST.
 Они не допускаются существующим VerificationService к внешнему dispatch.
-В `docker-compose.pulse.yaml` запись Attendance дополнительно запрещена
+В `docker-compose.yaml` запись Attendance дополнительно запрещена
 `ATTENDANCE_READ_ONLY=true` на HTTP-уровне и в бизнес-логике.
 
 Источники

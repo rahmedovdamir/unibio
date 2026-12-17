@@ -17,7 +17,7 @@ import org.springframework.security.web.csrf.CsrfTokenRequestAttributeHandler;
 class SecurityConfiguration {
     private final SessionIdentityPort identity;
     private final ProblemResponses problems;
-    @org.springframework.beans.factory.annotation.Value("${ATTENDANCE_READ_ONLY:false}")
+    @org.springframework.beans.factory.annotation.Value("${ATTENDANCE_READ_ONLY:true}")
     private boolean readOnly;
     @Bean SecurityFilterChain attendanceSecurity(HttpSecurity http) throws Exception {
         var csrf = CookieCsrfTokenRepository.withHttpOnlyFalse();

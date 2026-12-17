@@ -3,9 +3,7 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci --ignore-scripts
 COPY . .
-ARG UNIBIO_BUILD_MODE=production
-ARG UNIBIO_FRONTEND_BATCH=false
-RUN if [ "$UNIBIO_BUILD_MODE" = "mock" ]; then UNIBIO_FRONTEND_BATCH="$UNIBIO_FRONTEND_BATCH" npm run build:mock; else npm run build; fi
+RUN npm run build
 
 FROM nginx:1.28-alpine
 COPY nginx.conf /etc/nginx/conf.d/default.conf

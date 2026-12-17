@@ -7,7 +7,7 @@
   .header-brand { margin: 0; }
 }
 @media (max-width: 980px) {
-  .today, .side-nav { display: none; }
+  .side-nav { display: none; }
   .agenda-grid { grid-template-columns: minmax(0, 1fr); }
   .content { padding-bottom: calc(92px + env(safe-area-inset-bottom)); }
   .bottom-nav { position: fixed; bottom: 0; inset-inline: 0; display: flex; z-index: 9;

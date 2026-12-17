@@ -1,112 +1,143 @@
 # UniBio
 
-Платформа регистрации, защищённого хранения и проверки биометрических профилей. Отметка посещаемости через QR + биометрию используется как первый демонстрационный сценарий.
+UniBio — локальный прототип студенческого кабинета РТУ МИРЭА. Вход проходит через университетский SSO. Кабинет показывает профиль и расписание из Pulse, позволяет зарегистрировать биометрический профиль по фото МИРЭА и кадрам камеры, управлять согласиями и удалить шаблон.
 
-## Текущий статус
+**Ограничения.** Сканер читает QR-код на устройстве. Запись посещаемости отключена. Первичная регистрация биометрии доступна, замена действующего шаблона требует отдельного подтверждения свежего MFA, которое текущая интеграция не выдаёт. Пороги распознавания и проверки живого лица предварительные. Используйте прототип только локально с разрешённым аккаунтом.
 
-- `backend/identity-service` — mock login/password + MFA через Integration, локальный пользователь, opaque-сессия, запись тестового согласия, `/auth/session`, `/me` и logout.
-- `backend/mirea-integration-service` — mock/Pulse attendance adapters, защищённый `SubmitAttendance`, а также mock-only University Identity login/MFA gRPC с попытками в БД.
-- `backend/biometric-service` — согласия, synthetic enrollment и verification: encrypted templates, PAD/1:1 gate, session binding, отзыв/удаление, одноразовые grants и private dispatch authorization.
-- `backend/attendance-service` — QR attempts, idempotency, private grant consumption, mock dispatch, CONFIRMED/REJECTED/UNKNOWN и восстановление после crash.
-- `backend/biometric-engine` — Python gRPC Engine: OpenCV + YuNet + SFace на CPU, версионированные шаблоны, quality gate и отдельный synthetic-провайдер для тестов. PAD пока не подключён.
-- `backend/shared` — версионированные protobuf-контракты внутренних gRPC API.
-- `ARCHITECTURE.md` — целевая архитектура платформы.
+## Запуск на своём компьютере
 
-Реальный SSO/MFA/Pulse, источник фото СДО, production consent/PAD, реальное расписание, реальный batch-импорт, outbox других сервисов и frontend пока не реализованы.
-Опциональные mock batch-worker и Kafka outbox/inbox доступны в Biometric. Реальные запросы к МИРЭА по умолчанию отключены.
+Нужны Docker с Compose v2, запущенный Docker Engine, OpenSSL, Python 3.12 и оболочка sh. Для macOS и Linux команды одинаковы. Запускайте их из корня репозитория. Java, Node.js и зависимости движка собираются внутри Docker. Для загрузки образов, зависимостей, моделей и входа нужен интернет.
 
-Вход MOCK проходит через отдельный `BindExternalSession` до выдачи локальной сессии.
-При потере ответа после MFA есть `POST /api/v1/auth/mirea/resume` без кода.
-[Контракт Identity](contracts/openapi/identity-service.json) и [условия обновления](backend/identity-service/README.md).
-GetMeInfo проверен только на синтетических ответах, а не с университетским аккаунтом.
-Быстрая локальная проверка входа: `python3 tools/mock_auth_check.py --restart`.
-[Команды подготовки и ограничения](backend/identity-service/README.md#контрольная-проверка-без-docker-и-pulse).
+### 1. Подготовьте ключи и HTTPS
 
-Актуальный статус, проверки и блокеры: [BACKEND_STATUS.md](BACKEND_STATUS.md).
+Только при первом развёртывании выполните
 
-## Студенческий кабинет
-
-Готовый React/Vite интерфейс находится в [frontend/](frontend/README.md). Его
-HTTPS MOCK-запуск входит в Compose overlay ниже (порт 8443). Production сборка
-не содержит тестовых секретов/кадров и оставляет настоящий университетский
-вход отключённым. Подробные команды и браузерные проверки в README фронтенда.
-
-## Локальная проверка
-
-```bash
-cd backend/identity-service
-./mvnw clean verify
-
-cd ../mirea-integration-service
-./mvnw clean verify
-
-cd ../..
-docker compose config --quiet
-```
-
-## Локальный HTTPS mock-контур
-
-Тестовые сертификаты не добавляются в Git и не меняют системное доверие:
-
-```bash
+```sh
+sh tools/local_env.sh
 sh tools/local_tls.sh
-ENGINE_PROVIDER=synthetic docker compose --env-file .env.example \
-  -f docker-compose.yaml -f docker-compose.https.yaml --profile biometric up --build
-curl --cacert infrastructure/https/dev-certs/ca.crt https://localhost:8443/api/v1/auth/session
 ```
 
-Этот профиль не публикует порты Java/БД напрямую. У REST один loopback origin
-https://localhost:8443, прежние Secure/HttpOnly/SameSite cookies и CSRF. Для ротации
-тестового сертификата используйте новый каталог выдачи, замените локальный mount
-с новым публичным CA и перезапустите proxy. Сертификаты рассчитаны на 7 дней.
-Для Verification и Biometric→Engine можно проверить обязательный взаимный TLS в отдельном
-локальном процессе: `python3 tools/mock_e2e.py --engine-mtls --verification-mtls`. Другие внутренние
-каналы, production CA и KMS остаются отдельной работой.
+Первый скрипт создаёт `.env.pulse.local` со случайными паролями и независимыми ключами. Второй выпускает сертификаты для localhost в `infrastructure/https/dev-certs/`. Оба защищают существующие файлы от перезаписи. Если вы обновляете уже работающий стенд Pulse, сохраните его файл окружения и сертификаты. Параметры режимов из прежнего файла больше не нужны.
 
-## Запуск mock-контура
+- Не копируйте `.env.example` как рабочее окружение. В нём перечислены переменные для проверки конфигурации.
+- Храните резервную копию ключей отдельно от БД. Смена паролей в файле не меняет пароли существующего PostgreSQL. Потеря ключей лишит доступа к зашифрованным данным.
+- Для камеры и защищённых cookies браузер должен доверять локальному CA. Импортируйте **только** созданный вами `infrastructure/https/dev-certs/ca.crt` в доверенные центры сертификации отдельного профиля браузера, например Firefox. Скрипт не меняет системное хранилище доверия. Закрытый ключ `localhost.key` остаётся локально.
 
-```bash
-cp .env.example .env
-docker compose up --build
+### 2. Загрузите модели
+
+```sh
+(cd backend/biometric-engine && python3.12 tools/download_models.py --pad)
 ```
 
-| Компонент | Адрес |
+Скрипт загружает YuNet, SFace и MiniFASNetV2 в `backend/biometric-engine/models/` и проверяет SHA-256 по манифестам. Если Python установлен через uv, вместо `python3.12` можно использовать `uv run --no-project --python 3.12 python`. Повторный запуск проверяет уже скачанные файлы.
+
+### 3. Соберите и запустите
+
+```sh
+docker compose --env-file .env.pulse.local config --quiet
+docker compose --env-file .env.pulse.local up -d --build --wait --wait-timeout 180
+docker compose --env-file .env.pulse.local ps -a
+```
+
+Проект Compose называется `unibio-pulse`. Восемь контейнеров остаются запущенными. Одноразовый `postgres-init` создаёт базы и завершается с кодом 0. Приложения применяют миграции Flyway при старте. Первый запуск может занять несколько минут.
+
+Откройте **[https://localhost:18444](https://localhost:18444)**. Единственный опубликованный порт привязан к 127.0.0.1. Чтобы сменить порт, измените `UNIBIO_HTTPS_PORT` в файле окружения и повторите запуск. В командах ниже замените 18444 на выбранное значение.
+
+### 4. Проверьте готовность
+
+Compose может сообщить о запуске контейнеров до окончания инициализации Spring. Дождитесь ответа API.
+
+```sh
+curl --cacert infrastructure/https/dev-certs/ca.crt --retry 20 --retry-delay 3 \
+  -fsS https://localhost:18444/api/v1/auth/session
+curl --cacert infrastructure/https/dev-certs/ca.crt --retry 20 --retry-delay 3 \
+  -fsS https://localhost:18444/api/v1/biometrics/consent-document
+```
+
+До входа ожидается `authenticated: false`. У документа согласия поле `source` должно быть `PULSE`. Для проверки профиля и расписания нужна авторизованная сессия.
+
+## Первый вход и биометрия
+
+1. На странице входа прочитайте согласие на обработку данных аккаунта. Если согласны, отметьте его, введите университетскую почту и пароль и нажмите «Войти через МИРЭА». UniBio передаёт данные в SSO через сервер интеграции.
+2. Если университет запросит подтверждение, введите шесть цифр. Код отправится автоматически. В случае дополнительной настройки аккаунта завершите её на сайте университета.
+3. Откройте «Профиль» и «Расписание». Фото загружается по адресу `/api/v1/biometrics/me/photo` в текущем сеансе. Если оно недоступно, появятся инициалы.
+4. В разделе «Биометрия» прочитайте отдельный документ и подтвердите согласие, если готовы продолжить. Нажмите «Начать регистрацию». Сервис получает эталонное фото из профиля МИРЭА.
+5. Разрешите браузеру доступ к камере. При ровном освещении поместите в кадр одно лицо и нажмите «Подтвердить по камере». Приложение отправит три кадра. Дождитесь статуса «Профиль активен». Если проверка не прошла, проверьте освещение, резкость и доступность фото.
+6. В разделе «Данные» доступны тексты согласий, их отзыв и удаление биометрического профиля. При снятии галочки требуется подтверждение. Отзыв согласия на данные аккаунта завершает сеансы UniBio.
+
+## Обслуживание
+
+```sh
+# Состояние и последние сообщения нужных сервисов
+docker compose --env-file .env.pulse.local ps -a
+docker compose --env-file .env.pulse.local logs --tail=80 identity-service mirea-integration-service
+docker compose --env-file .env.pulse.local logs --tail=80 biometric-service biometric-engine
+
+# Обновление после изменения исходников
+docker compose --env-file .env.pulse.local up -d --build --wait --wait-timeout 180
+
+# Остановка с сохранением данных
+docker compose --env-file .env.pulse.local down
+```
+
+Не добавляйте `-v` к `down`, если нужны данные PostgreSQL. Не публикуйте содержимое файла окружения, cookies, коды входа и подписанные ссылки.
+
+| Симптом | Что проверить |
 |---|---|
-| Identity REST | `http://localhost:8081` |
-| Integration HTTP / mock SSO | `http://localhost:8082` |
-| Integration internal gRPC | `localhost:9091` |
-| PostgreSQL | `localhost:5432` |
+| Браузер предупреждает о сертификате | Откройте именно localhost. Проверьте срок действия сертификата и доверие к CA этого стенда. |
+| 502 после запуска | Дождитесь готовности Java-сервисов, проверьте их журналы. После изменения конфигурации Nginx выполните `docker compose --env-file .env.pulse.local restart https-proxy`. |
+| Движок имеет статус unhealthy | Повторите проверку весов с `--pad`, проверьте права чтения файлов и журнал движка. |
+| Не открывается камера | Проверьте HTTPS, разрешения сайта и ОС. Закройте приложения, занявшие камеру. |
+| Расписание или фото недоступны | Проверьте доступность Pulse и срок сеанса. Если внешняя сессия истекла, выйдите и войдите снова. |
 
-Один PostgreSQL содержит отдельные БД `identity`, `integration`, `biometric`, `attendance`.
-Скрипты `infrastructure/postgres/init` и одноразовый `postgres-init` создают недостающие БД,
-в том числе для существующего volume. Biometric и Attendance используют отдельные роли.
-Удалять volume или выполнять `docker compose down -v` не требуется.
+### Обновление сертификата
 
-Mock login (через REST, все POST требуют CSRF):
+Локальный CA и сертификат действуют **7 дней**. После истечения срока остановите прокси, переместите старый каталог за пределы репозитория и выпустите новую пару.
 
-1. `GET /api/v1/auth/session` выдаёт `XSRF-TOKEN` для заголовка `X-XSRF-TOKEN`;
-2. `GET /api/v1/auth/account-consent` возвращает тестовый документ, его версию и хеш;
-3. `POST /api/v1/auth/mirea/login`: `student` / `mock-password`, подтверждение документа;
-4. `POST /api/v1/auth/mirea/mfa`: полученный `challengeReference`, OTP `123456` и browser-cookie;
-5. Identity связывает согласие с проверенным UUID и устанавливает `__Host-unibio`;
-6. `/auth/session`, `/me` и logout используют только серверную сессию.
+```sh
+docker compose --env-file .env.pulse.local stop https-proxy &&
+  mv infrastructure/https/dev-certs "$(mktemp -d)/dev-certs" &&
+  sh tools/local_tls.sh &&
+  docker compose --env-file .env.pulse.local up -d --no-deps --force-recreate https-proxy
+```
 
-Формат запросов: [Identity README](backend/identity-service/README.md).
-Синтетическая регистрация, безопасная перерегистрация и оставшаяся работа: [Biometric Service](backend/biometric-service/README.md).
+Удалите старый CA из доверенных в профиле браузера и импортируйте новый `ca.crt`. Ключи в `.env.pulse.local` менять не нужно.
 
-Cookie имеет `Secure`, поэтому для стенда за reverse proxy нужен HTTPS. Не отключайте флаги cookie ради локального запуска и не переносите токен в `localStorage`.
+## Устройство проекта
 
-Engine устанавливается и запускается отдельно: [инструкция](backend/biometric-engine/README.md).
-Профиль Compose `biometric` добавляет Biometric Service, Attendance (`8084`) и Engine; GPU не требуется.
-Для полного synthetic enrollment: `ENGINE_PROVIDER=synthetic docker compose --profile biometric up --build`.
-Сценарий QR → verification → mock confirmed: [Attendance README](backend/attendance-service/README.md).
-Сквозной HTTP/gRPC-тест на H2 без Docker: `python3 tools/mock_e2e.py` после `./mvnw verify`
-во всех четырёх Java-сервисах и установки Engine.
+| Компонент | Назначение |
+|---|---|
+| React, Vite и Nginx | Интерфейс, HTTPS и единая точка входа для API |
+| Identity | Вход, MFA, локальные сеансы, данные аккаунта |
+| MIREA Integration | Связь с SSO и Pulse, получение фото и занятий |
+| Attendance | Чтение расписания |
+| Biometric Service | Согласия, регистрация, шифрование и удаление шаблона |
+| Biometric Engine | Выделение лица, сравнение и проверка живого лица на CPU |
+| PostgreSQL 17 | Отдельные базы для четырёх Java-сервисов |
 
-Подробности:
+[REST-контракты](contracts/openapi/) · [Внутренние gRPC-контракты](backend/shared/src/main/proto/) · [Проверка живого лица](backend/biometric-engine/PAD.md) · [Проектная архитектура](ARCHITECTURE.md)
 
-- `backend/identity-service/README.md` — REST, session/CSRF, конфигурация и ограничения;
-- `backend/mirea-integration-service/README.md` — mock SSO и attendance;
-- `backend/shared/README.md` — protobuf и service identity contracts.
+## Проверки разработки
 
-Не добавляйте в репозиторий реальные cookies, токены, пароли, OTP или биометрические данные. Все ключи в `.env.example` — dummy-значения только для локального mock-стенда.
+[Backend checks](.github/workflows/backend.yml) запускается при push в main и на событиях pull request. Он проверяет Java-сервисы, генерацию Python-контрактов, движок, OpenAPI, Compose, сценарии входа с локальным имитатором SSO и работу с PostgreSQL. Деплой не выполняется.
+
+Для локальной проверки нужны JDK 21, uv, Node.js 22.12+ или 24 и npm.
+
+```sh
+for service in identity-service mirea-integration-service biometric-service attendance-service; do
+  (cd "backend/$service" && ./mvnw verify) || exit 1
+done
+python3 tools/check_contracts.py
+python3 tools/pulse_auth_check.py
+(cd frontend && npm ci && npm run lint && npm test && npm run build)
+```
+
+При первом запуске Python-движка вне Docker сгенерируйте модули protobuf до установки самого пакета.
+
+```sh
+cd backend/biometric-engine
+uv sync --locked --group codegen --no-install-project
+uv run --no-sync python tools/generate_proto.py
+uv sync --locked
+ENGINE_TEST_MODEL_DIR="$PWD/models" uv run --locked pytest
+```
